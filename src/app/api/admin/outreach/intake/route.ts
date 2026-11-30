@@ -6,12 +6,16 @@ import { addActivity } from "@/lib/lead-activities";
 import {
   validateLead,
   planIntake,
+  applyBatchDedupe,
+  activityBodyForCreate,
   activityBodyForDraft,
+  batchTag,
   type ExistingLead,
   type IntakeAction,
   type IntakeLead,
 } from "@/lib/outreach-intake";
 import { isMissingColumnError, isDbUnavailableError } from "@/lib/outreach";
+import { sheetToLeads, BATCH_PATTERN, type SheetConversion } from "@/lib/papertoy-leads";
 
 /**
  * 발굴 리드 인테이크 API — POST /api/admin/outreach/intake
@@ -26,6 +30,10 @@ import { isMissingColumnError, isDbUnavailableError } from "@/lib/outreach";
  *
  * 인증: `x-intake-token` 또는 `Authorization: Bearer <token>` 이 OUTREACH_INTAKE_TOKEN 과 같거나,
  *       관리자 세션. 프록시 matcher 는 /api/** 를 안 보므로 여기서 직접 막는다.
+ *
+ * 주간 발굴(클라우드 루틴)은 `leads` 대신 `sheet`(엑셀 Leads 시트 행을 머리글 그대로)로 보낸다 —
+ * 그 주 행 고르기·칸 매핑은 src/lib/papertoy-leads.ts. 같은 주를 다시 보내면 already 로 건너뛴다.
+ * GET ?batch=papertoy-weekly:YYYY-MM-DD 는 그 주에 보드로 들어간 기관 수를 돌려준다(엑셀과 건수 대조).
  *
  * 판정 규칙·요청/응답 모양: docs/outreach-intake.md
  */
@@ -54,13 +62,17 @@ function outreachJson(lead: IntakeLead) {
     image_prompt: lead.imagePrompt ?? null,
     contact_form_url: lead.contactFormUrl ?? null,
     source_file: lead.sourceFile ?? null,
+    signal: lead.signal ?? null,
+    source_url: lead.sourceUrl ?? null,
+    next_action: lead.nextAction ?? null,
+    batch: lead.batch ?? null,
   };
 }
 
 interface ResultRow {
   org: string;
   orgKey: string;
-  action: "create" | "merge" | "skip" | "error";
+  action: "create" | "merge" | "already" | "skip" | "error";
   id?: string;
   existingId?: string;
   reason?: string;
@@ -72,13 +84,29 @@ export async function POST(req: Request) {
     if (guard) return guard;
   }
 
-  let body: { leads?: unknown; dryRun?: unknown };
+  let body: { leads?: unknown; sheet?: unknown; dryRun?: unknown };
   try {
-    body = (await req.json()) as { leads?: unknown; dryRun?: unknown };
+    body = (await req.json()) as { leads?: unknown; sheet?: unknown; dryRun?: unknown };
   } catch {
     return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
-  if (!body || !Array.isArray(body.leads)) {
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "leads 배열이 필요합니다." }, { status: 400 });
+  }
+
+  /* 주간 발굴 엑셀 행 → 리드. 그 주가 아닌 행은 조용히 빼고(ignoredRows), 기관명 없는 행은 skip 으로 보고한다 */
+  let sheet: SheetConversion | null = null;
+  if (body.sheet !== undefined) {
+    if (body.leads !== undefined) {
+      return NextResponse.json({ error: "leads 와 sheet 중 하나만 보내 주세요." }, { status: 400 });
+    }
+    const conv = sheetToLeads(body.sheet);
+    if (!conv.ok) return NextResponse.json({ error: conv.error }, { status: 400 });
+    sheet = conv.value;
+    body.leads = sheet.leads;
+  }
+
+  if (!Array.isArray(body.leads)) {
     return NextResponse.json({ error: "leads 배열이 필요합니다." }, { status: 400 });
   }
   if (body.leads.length > MAX_LEADS) {
@@ -91,7 +119,12 @@ export async function POST(req: Request) {
 
   /* 검증 실패는 배치를 멈추지 않고 skip 으로 보고한다 — 110건 중 1건 때문에 전부 다시 보내지 않게 */
   const valid: IntakeLead[] = [];
-  const invalid: ResultRow[] = [];
+  const invalid: ResultRow[] = (sheet?.errors ?? []).map((e) => ({
+    org: "",
+    orgKey: "",
+    action: "skip" as const,
+    reason: `엑셀 ${e}`,
+  }));
   body.leads.forEach((raw, i) => {
     const r = validateLead(raw);
     if (r.ok) valid.push(r.lead);
@@ -139,7 +172,28 @@ export async function POST(req: Request) {
     droppedAt: r.dropped_at ?? null,
   }));
 
-  const actions = planIntake(valid, existing);
+  /* 같은 묶음을 다시 보냈는지 — 그 묶음 꼬리표가 붙은 활동 기록이 있는 리드는 건너뛴다(append-only 라 지울 수 없다) */
+  const batches = [...new Set(valid.map((l) => l.batch).filter((b): b is string => !!b))];
+  let done: Map<string, Set<string>>;
+  try {
+    done = await loadBatchDone(batches);
+  } catch (e) {
+    // 중복 여부를 모르면 넣지 않는다 — 활동 기록이 두 번 쌓이면 되돌릴 수 없다
+    return NextResponse.json(
+      { error: "묶음 중복 확인에 실패했습니다. 잠시 뒤 다시 보내 주세요.", detail: errMessage(e).slice(0, 300) },
+      { status: 503 }
+    );
+  }
+  const actions = applyBatchDedupe(planIntake(valid, existing), done);
+  const sheetInfo = sheet
+    ? {
+        runDate: sheet.runDate,
+        batch: sheet.batch,
+        newRows: sheet.newRows,
+        updatedRows: sheet.updatedRows,
+        ignoredRows: sheet.ignoredRows,
+      }
+    : undefined;
 
   if (dryRun) {
     const results: ResultRow[] = [
@@ -150,6 +204,7 @@ export async function POST(req: Request) {
       ok: true,
       dryRun: true,
       summary: summarize(results),
+      ...(sheetInfo ? { sheet: sheetInfo } : {}),
       results,
     });
   }
@@ -167,8 +222,91 @@ export async function POST(req: Request) {
   results.push(...invalid);
 
   const summary = summarize(results);
-  const clean = results.every((r) => r.action === "create" || r.action === "merge");
-  return NextResponse.json({ ok: clean, summary, results }, { status: clean ? 200 : 207 });
+  const clean = results.every((r) => r.action === "create" || r.action === "merge" || r.action === "already");
+  return NextResponse.json(
+    { ok: clean, summary, ...(sheetInfo ? { sheet: sheetInfo } : {}), results },
+    { status: clean ? 200 : 207 }
+  );
+}
+
+/**
+ * 묶음별로 이미 활동 기록이 있는 리드 id. 꼬리표 모양은 BATCH_PATTERN 으로 좁혀져 있어 LIKE 와일드카드가 섞이지 않는다.
+ * 테이블이 없으면(마이그레이션 전) 위의 quotes 조회가 먼저 503 을 낸다.
+ */
+async function loadBatchDone(batches: string[]): Promise<Map<string, Set<string>>> {
+  const done = new Map<string, Set<string>>();
+  for (const b of batches) {
+    const { data, error } = await supabaseAdmin
+      .from("lead_activities")
+      .select("quote_id")
+      .eq("actor", ACTOR)
+      .like("body", `%${batchTag(b)}%`);
+    if (error) throw error;
+    const ids = new Set((data ?? []).map((r) => r.quote_id as string));
+    // 행은 만들었는데 활동 기록만 실패한 경우 — 꼬리표 기록이 없어도 그 묶음으로 만든 행이면 이미 들어간 것이다
+    const { data: made, error: madeErr } = await supabaseAdmin
+      .from("quotes")
+      .select("id")
+      .eq("outreach->>batch", b);
+    if (madeErr) throw madeErr;
+    for (const r of made ?? []) ids.add(r.id as string);
+    done.set(b, ids);
+  }
+  return done;
+}
+
+/**
+ * 건수 대조 — GET /api/admin/outreach/intake?batch=papertoy-weekly:2026-11-30
+ * 그 묶음으로 남은 활동 기록 수(records)와 기관 수(total, 새로 만든 것 / 기존 행에 합친 것).
+ * 엑셀 한 행 = 활동 기록 한 줄이므로 **records 가 엑셀의 신규+갱신 행 수와 같아야 한다.**
+ * total 은 그보다 작을 수 있다 — 「문경시」「문경시청」 두 행이 한 기관으로 합쳐지면 행 2 · 기관 1.
+ */
+export async function GET(req: Request) {
+  if (!workerTokenMatches(req)) {
+    const guard = await requireAdminApi();
+    if (guard) return guard;
+  }
+  const batch = new URL(req.url).searchParams.get("batch")?.trim() ?? "";
+  if (!BATCH_PATTERN.test(batch)) {
+    return NextResponse.json({ error: "batch 가 필요합니다 (예: papertoy-weekly:2026-11-30)." }, { status: 400 });
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("lead_activities")
+    .select("quote_id, body")
+    .eq("actor", ACTOR)
+    .like("body", `%${batchTag(batch)}%`);
+  if (error) {
+    const status = isDbUnavailableError(error) ? 503 : 500;
+    return NextResponse.json({ error: errMessage(error).slice(0, 300) }, { status });
+  }
+
+  // 리드 하나에 그 묶음 기록은 하나여야 하지만, 혹시 둘이면 기관 수로 센다
+  const byQuote = new Map<string, "create" | "merge">();
+  for (const r of data ?? []) {
+    const kind = String(r.body ?? "").startsWith("발굴 리드 등록") ? "create" : "merge";
+    const id = r.quote_id as string;
+    if (byQuote.get(id) !== "create") byQuote.set(id, kind);
+  }
+  const ids = [...byQuote.keys()];
+  const orgs: { id: string; org: string; action: "create" | "merge" }[] = [];
+  if (ids.length > 0) {
+    const { data: qs, error: qErr } = await supabaseAdmin.from("quotes").select("id, org").in("id", ids);
+    if (qErr) return NextResponse.json({ error: errMessage(qErr).slice(0, 300) }, { status: 500 });
+    const orgById = new Map((qs ?? []).map((q) => [q.id as string, (q.org as string) ?? ""]));
+    for (const id of ids) orgs.push({ id, org: orgById.get(id) ?? "", action: byQuote.get(id)! });
+  }
+  const created = orgs.filter((o) => o.action === "create").length;
+  return NextResponse.json({
+    ok: true,
+    batch,
+    records: (data ?? []).length,
+    total: orgs.length,
+    created,
+    merged: orgs.length - created,
+    duplicateRecords: (data ?? []).length - orgs.length,
+    orgs,
+  });
 }
 
 function toPlannedRow(a: IntakeAction): ResultRow {
@@ -182,6 +320,9 @@ function toPlannedRow(a: IntakeAction): ResultRow {
       ...(a.existingId ? { existingId: a.existingId } : { reason: "같은 배치의 새 리드에 합침" }),
     };
   }
+  if (a.kind === "already") {
+    return { org: a.lead.org, orgKey: a.orgKey, action: "already", existingId: a.existingId, reason: "이 묶음으로 이미 들어감" };
+  }
   return { org: a.lead.org, orgKey: a.orgKey, action: "skip", reason: a.reason };
 }
 
@@ -189,19 +330,24 @@ function toPlannedRow(a: IntakeAction): ResultRow {
 function summarize(results: ResultRow[]) {
   let created = 0;
   let merged = 0;
+  let already = 0;
   let skipped = 0;
   for (const r of results) {
     if (r.action === "create") created++;
     else if (r.action === "merge") merged++;
+    else if (r.action === "already") already++;
     else skipped++;
   }
-  return { created, merged, skipped };
+  return { created, merged, already, skipped };
 }
 
 async function execute(a: IntakeAction, idByKey: Map<string, string>): Promise<ResultRow> {
   const { lead, orgKey } = a;
 
   if (a.kind === "skip") return { org: lead.org, orgKey, action: "skip", reason: a.reason };
+  if (a.kind === "already") {
+    return { org: lead.org, orgKey, action: "already", id: a.existingId, reason: "이 묶음으로 이미 들어감" };
+  }
 
   if (a.kind === "create") {
     const at = lead.createdAt ? new Date(lead.createdAt).toISOString() : new Date().toISOString();
@@ -234,7 +380,7 @@ async function execute(a: IntakeAction, idByKey: Map<string, string>): Promise<R
       await addActivity({
         quoteId: id,
         kind: "system",
-        body: "발굴 리드 등록" + (lead.slug ? ` · ${lead.slug}` : ""),
+        body: activityBodyForCreate(lead),
         actor: ACTOR,
         occurredAt: at,
       });
