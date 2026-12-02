@@ -11,7 +11,7 @@ test("서버 크론 스위치 — 줄이 없거나 false 가 아니면 켬", () 
 });
 
 test("서버 크론 스위치 — 허용된 id 와 참·거짓만 받는다", () => {
-  assert.deepEqual(CRON_SWITCH_IDS, ["blog-publish", "job-alerts"]);
+  assert.deepEqual(CRON_SWITCH_IDS, ["blog-publish", "job-alerts", "cc-metrics"]);
   assert.deepEqual(parseSwitch({ id: "blog-publish", enabled: false }), { id: "blog-publish", enabled: false });
   assert.equal(parseSwitch({ id: "other", enabled: false }), null);
   assert.equal(parseSwitch({ id: "job-alerts", enabled: "false" }), null);
