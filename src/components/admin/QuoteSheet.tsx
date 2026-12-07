@@ -894,6 +894,7 @@ export default function QuoteSheet({
               if (res.ok) {
                 setShowManual(false);
                 done();
+                if (res.warning) setError(res.warning);
               } else {
                 setError(res.error);
               }

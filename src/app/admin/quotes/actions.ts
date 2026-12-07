@@ -19,7 +19,7 @@ import { customerKeyOf } from "@/lib/customer-key";
 
 
 /** 편집 결과 — 클라이언트가 실패를 사용자에게 보여줄 수 있게 예외 대신 값으로 돌려준다 */
-export type ActionResult = { ok: true } | { ok: false; error: string };
+export type ActionResult = { ok: true; warning?: string } | { ok: false; error: string };
 
 function fail(e: unknown): { ok: false; error: string } {
   // PostgREST 오류는 Error 인스턴스가 아니라 {message, code} 객체로 온다
@@ -242,7 +242,16 @@ export async function createManualQuote(input: {
         .from("quotes")
         .update({ org: org || null, org_key: orgKey || null })
         .eq("id", inserted.id);
-      if (keyErr) console.warn("[admin/quotes] 기관명·고객 키 미저장:", keyErr.message);
+      if (keyErr) {
+        console.warn("[admin/quotes] 기관명·고객 키 미저장:", keyErr.message);
+        revalidatePath("/admin/quotes");
+        revalidatePath("/admin");
+        // 문의는 등록됐다 — 실패로 돌려주면 같은 문의를 또 넣는다. 기관명만 다시 적게 알린다
+        return {
+          ok: true,
+          warning: `문의는 등록했지만 기관명을 저장하지 못했습니다. 행을 펼쳐 기관명을 다시 적어 주세요. (${keyErr.message})`,
+        };
+      }
     }
 
     revalidatePath("/admin/quotes");
@@ -317,11 +326,15 @@ export async function setQuoteOrg(id: string, orgInput: string): Promise<ActionR
 
     const { data: row, error: readErr } = await supabaseAdmin
       .from("quotes")
-      .select("id, org, email")
+      .select("id, org, email, source")
       .eq("id", id)
       .maybeSingle();
     if (readErr) throw readErr;
     if (!row) throw new Error("문의를 찾을 수 없습니다.");
+    // 아웃바운드 건의 기관명 키는 중복 제안 판정에 쓰인다 — 비우면 같은 기관에 또 제안하게 된다
+    if (!org && row.source === "outbound") {
+      throw new Error("제안 영업에서 온 건은 기관명을 비울 수 없습니다.");
+    }
 
     const orgKey = customerKeyOf({ org, email: row.email as string | null });
     const { error } = await supabaseAdmin

@@ -86,6 +86,10 @@ export interface RelatableQuote {
  * 고객 키 · 기관 메일 도메인 · 메일 주소를 모두 뽑고, 하나라도 겹치면 같은 고객으로 잇는다
  * (union-find — 겹침이 사슬처럼 이어져도 한 묶음이 된다).
  *
+ * 단, 운영자가 서로 다른 기관명을 적은 두 묶음은 메일이 겹쳐도 잇지 않는다 — 행사 대행사처럼
+ * 한 연락처가 여러 기관의 일을 맡기는 경우 남의 기관 이력이 섞이지 않게. 묶음마다 기관명 키를
+ * 하나만 갖게 하고, 둘 다 기관명이 있는데 다르면 합치지 않는다.
+ *
  * 결과에는 묶음이 2건 이상인 문의만 들어 있다.
  */
 export function groupRelatedQuotes(quotes: readonly RelatableQuote[]): Map<string, string[]> {
@@ -102,15 +106,24 @@ export function groupRelatedQuotes(quotes: readonly RelatableQuote[]): Map<strin
     }
     return root;
   };
+  /** 묶음(루트)별 명시 기관명 키 — 없으면 "" */
+  const orgOf = new Map<string, string>();
   const union = (a: string, b: string) => {
     const ra = find(a);
     const rb = find(b);
-    if (ra !== rb) parent.set(ra, rb);
+    if (ra === rb) return;
+    const oa = orgOf.get(ra) ?? "";
+    const ob = orgOf.get(rb) ?? "";
+    if (oa && ob && oa !== ob) return; // 서로 다른 기관명 — 잇지 않는다
+    parent.set(ra, rb);
+    orgOf.set(rb, oa || ob);
   };
 
-  const tokenOwner = new Map<string, string>();
+  const tokenOwners = new Map<string, string[]>();
   for (const q of quotes) {
     if (!parent.has(q.id)) parent.set(q.id, q.id);
+    const explicitOrg = (q.org ?? "").trim() ? normalizeOrgKey(q.org ?? "") : "";
+    if (explicitOrg) orgOf.set(find(q.id), explicitOrg);
     const domain = emailDomain(q.email ?? "");
     const tokens = [
       effectiveCustomerKey(q),
@@ -119,9 +132,13 @@ export function groupRelatedQuotes(quotes: readonly RelatableQuote[]): Map<strin
     ];
     for (const t of tokens) {
       if (!t) continue;
-      const owner = tokenOwner.get(t);
-      if (owner) union(q.id, owner);
-      else tokenOwner.set(t, q.id);
+      const owners = tokenOwners.get(t);
+      if (owners) {
+        for (const o of owners) union(q.id, o);
+        owners.push(q.id);
+      } else {
+        tokenOwners.set(t, [q.id]);
+      }
     }
   }
 
@@ -152,6 +169,7 @@ export function relatedPlaceOf(r: { id: string; stage: string; droppedAt: string
 } {
   if (r.droppedAt) return { place: "dropped", href: "/admin/drops" };
   if (isDoneStage(r.stage)) return { place: "done", href: "/admin/completed" };
-  if (isOutreachStage(r.stage)) return { place: "outreach", href: `/admin/outreach/${r.id}` };
+  // 제안 영업은 건별 상세 화면이 없다(제안서 화면은 제안서가 있을 때만) — 보드로 보낸다
+  if (isOutreachStage(r.stage)) return { place: "outreach", href: "/admin/outreach" };
   return { place: "active", href: null };
 }

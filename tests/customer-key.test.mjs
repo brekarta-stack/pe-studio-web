@@ -110,6 +110,26 @@ test("다른 건이 있는 화면 — Drop 이 단계보다 앞선다", async ()
   const { relatedPlaceOf } = await import("../src/lib/customer-key.ts");
   assert.deepEqual(relatedPlaceOf({ id: "a", stage: "settled", droppedAt: "2026-01-01" }), { place: "dropped", href: "/admin/drops" });
   assert.deepEqual(relatedPlaceOf({ id: "a", stage: "delivered", droppedAt: null }), { place: "done", href: "/admin/completed" });
-  assert.deepEqual(relatedPlaceOf({ id: "a", stage: "sent", droppedAt: null }), { place: "outreach", href: "/admin/outreach/a" });
+  assert.deepEqual(relatedPlaceOf({ id: "a", stage: "sent", droppedAt: null }), { place: "outreach", href: "/admin/outreach" });
   assert.deepEqual(relatedPlaceOf({ id: "a", stage: "consulting", droppedAt: null }), { place: "active", href: null });
+});
+
+test("서로 다른 기관명을 적은 건은 메일이 같아도 묶지 않는다(대행사)", () => {
+  const r = groupRelatedQuotes([
+    { id: "A", org: "국립중앙과학관", email: "pm@agency.co.kr" },
+    { id: "B", org: "서울시립과학관", email: "pm@agency.co.kr" },
+    { id: "C", email: "pm@agency.co.kr" },
+  ]);
+  assert.equal(r.get("A")?.includes("B") ?? false, false);
+  assert.equal(r.get("B")?.includes("A") ?? false, false);
+  // 기관명 없는 C 는 먼저 만난 A 쪽에 붙는다 — 사슬로 A·B 가 이어지지는 않는다
+  assert.deepEqual(r.get("C"), ["A"]);
+});
+
+test("같은 기관명을 다르게 적은 건은 그대로 묶인다", () => {
+  const r = groupRelatedQuotes([
+    { id: "A", org: "(재)국립생태원", email: "a@gmail.com" },
+    { id: "B", org: "국립생태원", email: "b@daum.net" },
+  ]);
+  assert.deepEqual(r.get("A"), ["B"]);
 });
