@@ -357,7 +357,8 @@ export async function backfillCustomerKeys(): Promise<BackfillResult> {
       .limit(1000);
     if (error) throw error;
 
-    let updated = 0;
+    // 같은 키끼리 모아 한 번에 쓴다 — 행마다 왕복하면 수백 건에서 액션이 느려진다
+    const idsByKey = new Map<string, string[]>();
     let skipped = 0;
     for (const r of data ?? []) {
       const key = customerKeyOf({ org: r.org as string | null, email: r.email as string | null });
@@ -365,14 +366,21 @@ export async function backfillCustomerKeys(): Promise<BackfillResult> {
         skipped++;
         continue;
       }
+      const ids = idsByKey.get(key);
+      if (ids) ids.push(r.id as string);
+      else idsByKey.set(key, [r.id as string]);
+    }
+
+    let updated = 0;
+    for (const [key, ids] of idsByKey) {
       // 사이에 다른 경로가 키를 채웠으면 덮어쓰지 않는다
       const { error: upErr } = await supabaseAdmin
         .from("quotes")
         .update({ org_key: key })
-        .eq("id", r.id)
+        .in("id", ids)
         .is("org_key", null);
       if (upErr) throw upErr;
-      updated++;
+      updated += ids.length;
     }
 
     revalidateSales();

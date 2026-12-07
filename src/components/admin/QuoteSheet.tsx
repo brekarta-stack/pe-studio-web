@@ -209,10 +209,15 @@ export default function QuoteSheet({
 
   /* 고객 키 채우기 — 옛 문의에 키를 한 번 채운다. 2단계로 누르게 한다(DB 여러 행을 쓰므로) */
   const [armedBackfill, setArmedBackfill] = useState(false);
+  const backfillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (backfillTimer.current) clearTimeout(backfillTimer.current);
+  }, []);
   const onBackfill = () => {
+    if (backfillTimer.current) clearTimeout(backfillTimer.current);
     if (!armedBackfill) {
       setArmedBackfill(true);
-      setTimeout(() => setArmedBackfill(false), ARM_MS);
+      backfillTimer.current = setTimeout(() => setArmedBackfill(false), ARM_MS);
       return;
     }
     setArmedBackfill(false);

@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { STAGE_LABELS, STAGE_COLORS, isQuoteStage } from "@/lib/assignment-types";
 import { relatedPlaceOf, type RelatedPlace } from "@/lib/customer-key";
+import { fmtDateKo } from "@/lib/outreach";
 import { PRODUCT_LABELS, label } from "@/lib/quote-labels";
 import { SOURCE_LABELS, type QuoteSource } from "@/lib/quote-types";
 import { setQuoteOrg } from "@/app/admin/quotes/actions";
@@ -35,12 +36,6 @@ const PLACE_LABEL: Record<RelatedPlace, string> = {
   dropped: "Drop",
   outreach: "제안 영업",
 };
-
-function fmtDay(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("ko-KR", { year: "2-digit", month: "2-digit", day: "2-digit" });
-}
 
 export default function CustomerHistory({
   quoteId,
@@ -119,7 +114,7 @@ export default function CustomerHistory({
               .join(" · ");
             const body = (
               <>
-                <span className="w-16 shrink-0 tabular-nums text-slate-500">{fmtDay(r.createdAt)}</span>
+                <span className="w-16 shrink-0 tabular-nums text-slate-500">{fmtDateKo(r.createdAt)}</span>
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-semibold text-slate-800">{r.org || r.name || "—"}</span>
                   {summary && <span className="ml-2 text-slate-500">{summary}</span>}
