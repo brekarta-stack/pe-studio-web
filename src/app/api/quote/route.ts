@@ -8,6 +8,7 @@ import { parseAcquisition } from "@/lib/analytics";
 import { ORDER_TYPE_SPECS, parseQuantity } from "@/lib/quote-pricing";
 import { COMPLEXITY_LABELS, MANUAL_OPTION_LABELS, STYLE_LABELS } from "@/lib/quote-labels";
 import { requireAdminApi } from "@/lib/session";
+import { customerKeyOf } from "@/lib/customer-key";
 
 /* ── 견적 알림 메일 발송 (실패해도 사용자 응답에는 영향 없음) ── */
 const PRODUCT_LABEL: Record<string, string> = {
@@ -410,7 +411,8 @@ export async function POST(request: Request) {
        DB insert 에는 넣지 않는다(컬럼 DEFAULT 'inbound' 가 채움 — 마이그레이션 전에도 저장되게) */
     source:       "inbound",
     org:          "",
-    orgKey:       "",
+    /* 같은 고객 모아 보기용 — 폼에 기관명 칸이 없어 메일 주소에서 만든다 (lib/customer-key.ts) */
+    orgKey:       customerKeyOf({ email: data.email }),
     segment:      "",
     score:        null,
     proposalUrl:  "",
@@ -546,6 +548,18 @@ export async function POST(request: Request) {
       .eq("id", submission.id);
     if (typeErr) {
       console.warn("[api/quote] order_type 미저장 (마이그레이션 대기?):", typeErr.message);
+    }
+  }
+
+  /* 고객(기관) 키 best-effort 저장 — org_key 컬럼(마이그레이션 20261013) 대기 대비.
+     별도 update 라 실패해도 견적 접수(insert)에는 영향이 없고, 비면 어드민이 나중에 채운다. */
+  if (submission.orgKey) {
+    const { error: keyErr } = await supabaseAdmin
+      .from("quotes")
+      .update({ org_key: submission.orgKey })
+      .eq("id", submission.id);
+    if (keyErr) {
+      console.warn("[api/quote] org_key 미저장 (마이그레이션 대기?):", keyErr.message);
     }
   }
 

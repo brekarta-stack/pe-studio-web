@@ -126,6 +126,8 @@ export async function createOutreachLead(input: {
         .from("quotes")
         .select("id, org, org_key, stage, created_at, proposal_sent_at")
         .eq("org_key", orgKey)
+        // 인바운드에도 고객 키가 붙는다 — 기존 고객에게 하는 재주문 제안까지 막지 않게 아웃바운드만 본다
+        .eq("source", "outbound")
         .is("dropped_at", null);
       if (dupErr) throw dupErr;
       const records = (existing ?? []).map((r) => ({
