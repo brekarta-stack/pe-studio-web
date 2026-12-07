@@ -8,7 +8,7 @@
  * 이 파일은 node --test 가 그대로 불러온다 — 런타임 import 를 두지 않는다.
  */
 
-import { vatOf, type FeeTaxMode } from "./assignment-types.ts";
+import { ASSIGNMENT_STATUS_LABELS, isAssignmentStatus, vatOf, type FeeTaxMode } from "./assignment-types.ts";
 
 /* ── 상태 ───────────────────────────────────────────────────── */
 
@@ -84,6 +84,11 @@ export const ADMIN_WORKER: WorkerEntry = WORKER_ROSTER.find((w) => w.admin)!;
 /** 캘린더 일정을 기록할 계정 — 연결된 구글 계정이 이것과 다르면 관리자 화면에 경고 */
 export const CALENDAR_ACCOUNT = "ask@papercraft.kr";
 
+/** 작업자 표시 이름 — 명단 이름이 우선, 없으면 artists 표 이름, 그것도 없으면 fallback(기본은 id). 화면·메일·슬랙 공통 */
+export function workerName(artistId: string, names?: ReadonlyMap<string, string>, fallback: string = artistId): string {
+  return WORKER_ROSTER.find((w) => w.artistId === artistId)?.name ?? names?.get(artistId) ?? fallback;
+}
+
 /** 작업자 알림 메일 — 명단이 우선, 없으면 포털 계정 이메일 */
 export function workerEmail(artistId: string, accountEmail?: string | null): string | null {
   const entry = WORKER_ROSTER.find((w) => w.artistId === artistId);
@@ -117,9 +122,7 @@ export function postingAlertArtistIds(product: string | null | undefined): reado
 
 /** 담당 작업자 이름 — 명단 이름이 우선, 없으면 artists 표 이름, 그것도 없으면 id */
 export function postingAlertNames(product: string | null | undefined, names?: ReadonlyMap<string, string>): string[] {
-  return postingAlertArtistIds(product).map(
-    (id) => WORKER_ROSTER.find((w) => w.artistId === id)?.name ?? names?.get(id) ?? id,
-  );
+  return postingAlertArtistIds(product).map((id) => workerName(id, names));
 }
 
 /**
@@ -360,4 +363,61 @@ export function unpackCalendarRef(ref: string): { account: string | null; eventI
   const i = ref.lastIndexOf("#");
   if (i <= 0) return { account: null, eventId: ref }; // 예전 기록(계정 없이 id 만)
   return { account: ref.slice(0, i), eventId: ref.slice(i + 1) };
+}
+
+/* ── 슬랙 중계 피드 ─────────────────────────────────────────────
+ * 맥의 job_slack_relay.py 가 15분마다 GET /api/jobs/feed 로 읽어, 지난 모습과 달라진 것을
+ * 슬랙 #biz-페이퍼크래프트사업 에 공고별 스레드로 올린다(docs/job-board-plan.md §7).
+ * 운영자 채널이라 고객 이름은 넣되 연락처와 견적가(client_amount)는 넣지 않는다. */
+
+export interface JobFeedItem {
+  id: string;
+  status: JobStatus;
+  product: string;
+  quantity: string;
+  customer: string;
+  /** 작업비 부가세 포함가 */
+  feeTotal: number | null;
+  dueDate: string | null;
+  /** 공고 올린 시각 · 가져간 시각 — 중계가 "새로 올림 / 새로 가져감"을 상태가 아니라 이 시각으로 판단한다 */
+  openedAt: string | null;
+  claimedByName: string | null;
+  claimedAt: string | null;
+  /** 배정 상태 표시 이름(ASSIGNMENT_STATUS_LABELS) */
+  assignmentStatus: string | null;
+  progress: number | null;
+  alert50At: string | null;
+  alert25At: string | null;
+  alert10At: string | null;
+  calendarError: string | null;
+  /** 새 공고 메일을 담당자에게만 보내는 제품이면 그 이름(예: "박형미"), 아니면 null(전원) */
+  notifyOnly: string | null;
+}
+
+export function toFeedItem(
+  p: JobPosting,
+  quote: { name?: string | null; product?: string | null; quantity?: string | null; productLabel: string } | null,
+  assignment: { status: string; progress: number } | null,
+  names: ReadonlyMap<string, string>,
+): JobFeedItem {
+  const status = assignment?.status;
+  return {
+    id: p.id,
+    status: p.status,
+    product: quote?.productLabel || "제작 의뢰",
+    quantity: quote?.quantity ?? "",
+    customer: quote?.name ?? "",
+    feeTotal: p.artistFee == null ? null : feeBreakdown(p.artistFee).total,
+    dueDate: p.dueDate,
+    openedAt: p.openedAt,
+    claimedByName: p.claimedBy ? workerName(p.claimedBy, names) : null,
+    claimedAt: p.claimedAt,
+    assignmentStatus: status ? (isAssignmentStatus(status) ? ASSIGNMENT_STATUS_LABELS[status] : status) : null,
+    progress: assignment?.progress ?? null,
+    alert50At: p.alert50At,
+    alert25At: p.alert25At,
+    alert10At: p.alert10At,
+    calendarError: p.calendarError,
+    notifyOnly: postingAlertNames(quote?.product, names).join(", ") || null,
+  };
 }
