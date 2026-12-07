@@ -20,6 +20,16 @@ export function kstDateKey(d: Date = new Date()): string {
   return KST_DATE.format(d);
 }
 
+/**
+ * Date → 화면용 짧은 한국 날짜 "26. 10. 13.".
+ * toLocaleDateString("ko-KR", { year: "2-digit", … }) 은 ICU 판에 따라 모양이 바뀐다
+ * (Node 24 는 "26. 10. 13.", Node 26(CLDR 49) 은 "26/10/13") — 숫자만 받아 직접 잇는다.
+ */
+export function kstShortDate(d: Date): string {
+  const [y, m, day] = kstDateKey(d).split("-");
+  return `${y.slice(2)}. ${m}. ${day}.`;
+}
+
 /** Date → 한국 달력 YYYY-MM */
 export function kstMonthKey(d: Date = new Date()): string {
   return kstDateKey(d).slice(0, 7);
