@@ -15,9 +15,14 @@ const KST_DATE = new Intl.DateTimeFormat("en-CA", {
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Date → 한국 달력 YYYY-MM-DD */
+/**
+ * Date → 한국 달력 YYYY-MM-DD.
+ * format() 의 구분자·순서는 ICU 판마다 바뀔 수 있어 숫자 조각만 받아 직접 잇는다.
+ */
 export function kstDateKey(d: Date = new Date()): string {
-  return KST_DATE.format(d);
+  const p: Record<string, string> = {};
+  for (const { type, value } of KST_DATE.formatToParts(d)) p[type] = value;
+  return `${p.year}-${p.month}-${p.day}`;
 }
 
 /**
