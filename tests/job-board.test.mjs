@@ -35,7 +35,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 test("명단: 운영자가 준 세 사람과 메일 주소, 관리자 가져가기는 오세기", () => {
   const byName = Object.fromEntries(WORKER_ROSTER.map((w) => [w.name, w.email]));
   assert.deepEqual(byName, {
-    오세기: "ask@papercraft.kr",
+    오세기: "papercraft@stage.ai.kr",
     김철호: "finalpaper@naver.com",
     박형미: "dinonabi@naver.com",
   });
@@ -267,4 +267,17 @@ test("작업비는 부가세 방식: 포함가 = 공급가 + 10%(원 미만 절�
 
   const mail = newJobMail({ product: "p", quantity: "", artistFee: 1_500_000, dueDate: "2026-11-20", memo: "" }, "https://x");
   assert.match(mail.text, /작업비: 1,650,000원 \(부가세 포함/);
+});
+
+/* ── 운영자 계정 (2026-12-07 ask@papercraft.kr → papercraft@stage.ai.kr) ── */
+
+test("운영자 계정: 캘린더·관리자 알림은 새 계정, 고객용 대표 주소는 그대로", async () => {
+  const { OPERATOR_ACCOUNT, CALENDAR_ACCOUNT } = await import("../src/lib/job-board-types.ts");
+  assert.equal(OPERATOR_ACCOUNT, "papercraft@stage.ai.kr");
+  assert.equal(CALENDAR_ACCOUNT, OPERATOR_ACCOUNT);
+  assert.equal(ADMIN_WORKER.email, OPERATOR_ACCOUNT);
+  // 캘린더 권한 안내 문구가 옛 계정을 가리키지 않는다
+  assert.doesNotMatch(read("src/lib/google-drive.ts"), /ask@papercraft\.kr 로 다시 연결/);
+  // 고객에게 보이는 대표 주소는 별칭으로 남기는 동안 바꾸지 않는다
+  assert.match(read("src/lib/site.ts"), /email: "ask@papercraft\.kr"/);
 });

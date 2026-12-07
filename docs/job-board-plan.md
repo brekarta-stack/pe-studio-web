@@ -1,5 +1,7 @@
 # 작업 공고 (선착순 배정) — 요구사항·설계
 
+> 2026-12-07: 운영자 계정이 ask@papercraft.kr 에서 papercraft@stage.ai.kr 로 바뀐다(`OPERATOR_ACCOUNT`). 아래의 ask@papercraft.kr 은 캘린더·관리자 계정을 가리킬 때 새 계정으로 읽는다. 고객용 대표 주소 ask@papercraft.kr 은 새 계정의 별칭으로 남긴다.
+
 2026-11-13 운영자 요청. 들어온 문의를 운영자가 금액·마감일과 함께 공고로 올리면, 작업자가 포털에서
 보고 **스스로 선착순으로 가져가는** 흐름. 기존 "제안 → 수락/거절"(1:1, `assignments.offer_status`)은
 그대로 두고, 그 앞단에 공개 공고를 하나 더 얹는다. 가져가는 순간 기존 배정(`assignments`) 한 줄이

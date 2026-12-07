@@ -70,10 +70,19 @@ export interface WorkerEntry {
   admin?: boolean;
 }
 
+/**
+ * 운영자 구글 계정 — 구글 연결(드라이브·캘린더)과 운영자 알림 메일을 받는 계정.
+ * 관리자 로그인 허용은 이 상수가 아니라 환경변수 ADMIN_EMAIL 이 정한다 — 계정을 바꾸면 거기에도 넣어야 한다.
+ * 2026-12-07 ask@papercraft.kr 에서 papercraft@stage.ai.kr 로 옮겼다(cc 할 일 「PE 계정 변경」).
+ * 고객에게 보이는 대표 주소(site.ts COMPANY.email · 견적서 담당자 · 발신 주소)는 이것과 별개다 —
+ * ask@papercraft.kr 를 새 계정의 별칭으로 남기는 동안은 그대로 둔다.
+ */
+export const OPERATOR_ACCOUNT = "papercraft@stage.ai.kr";
+
 /* id 는 운영 DB artists 표의 값이다 — SEED_ARTISTS(artists.ts)의 id 와 다를 수 있다.
    오세기는 DB 에서 artist-mru5nxr5 (시드의 artist-04 는 DB 에 없다, 2026-11-27 확인) */
 export const WORKER_ROSTER: readonly WorkerEntry[] = [
-  { artistId: "artist-mru5nxr5", name: "오세기", email: "ask@papercraft.kr", admin: true },
+  { artistId: "artist-mru5nxr5", name: "오세기", email: OPERATOR_ACCOUNT, admin: true },
   { artistId: "artist-01", name: "김철호", email: "finalpaper@naver.com" },
   { artistId: "artist-03", name: "박형미", email: "dinonabi@naver.com" },
 ];
@@ -82,7 +91,7 @@ export const WORKER_ROSTER: readonly WorkerEntry[] = [
 export const ADMIN_WORKER: WorkerEntry = WORKER_ROSTER.find((w) => w.admin)!;
 
 /** 캘린더 일정을 기록할 계정 — 연결된 구글 계정이 이것과 다르면 관리자 화면에 경고 */
-export const CALENDAR_ACCOUNT = "ask@papercraft.kr";
+export const CALENDAR_ACCOUNT = OPERATOR_ACCOUNT;
 
 /** 작업자 알림 메일 — 명단이 우선, 없으면 포털 계정 이메일 */
 export function workerEmail(artistId: string, accountEmail?: string | null): string | null {
