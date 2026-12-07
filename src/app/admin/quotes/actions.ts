@@ -363,17 +363,23 @@ export type BackfillResult = { ok: true; updated: number; skipped: number } | { 
 export async function backfillCustomerKeys(): Promise<BackfillResult> {
   try {
     await requireAdmin();
-    const { data, error } = await supabaseAdmin
-      .from("quotes")
-      .select("id, org, email")
-      .is("org_key", null)
-      .limit(1000);
-    if (error) throw error;
+    // id 순으로 끝까지 훑는다 — 키를 만들 수 없는 행이 앞쪽 한도를 채워도 뒤의 행까지 닿게
+    const PAGE = 1000;
+    const data: { id: string; org: string | null; email: string | null }[] = [];
+    for (let lastId = ""; ; ) {
+      let q = supabaseAdmin.from("quotes").select("id, org, email").is("org_key", null).order("id").limit(PAGE);
+      if (lastId) q = q.gt("id", lastId);
+      const { data: page, error } = await q;
+      if (error) throw error;
+      data.push(...(page ?? []));
+      if (!page || page.length < PAGE) break;
+      lastId = page[page.length - 1].id as string;
+    }
 
     // 같은 키끼리 모아 한 번에 쓴다 — 행마다 왕복하면 수백 건에서 액션이 느려진다
     const idsByKey = new Map<string, string[]>();
     let skipped = 0;
-    for (const r of data ?? []) {
+    for (const r of data) {
       const key = customerKeyOf({ org: r.org as string | null, email: r.email as string | null });
       if (!key) {
         skipped++;

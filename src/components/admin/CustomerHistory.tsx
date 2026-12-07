@@ -76,7 +76,8 @@ export default function CustomerHistory({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && dirty && !isPending) save();
+              // 한글 조합을 확정하는 Enter 는 저장이 아니다
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && dirty && !isPending) save();
             }}
             placeholder="적으면 같은 기관의 다른 문의·제안과 묶입니다"
             className="h-9 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-slate-400"

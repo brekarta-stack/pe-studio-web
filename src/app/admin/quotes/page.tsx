@@ -13,6 +13,26 @@ import type { RelatedQuote } from "@/components/admin/CustomerHistory";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * 문의 전부 — PostgREST 는 한 번에 1,000행까지만 준다. 같은 고객 묶음은 오래된 완료·Drop 건까지
+ * 봐야 하므로 끝까지 나눠 읽는다. 결과 모양은 단일 조회와 같게 {data, error} 로 돌려준다.
+ */
+async function loadAllQuotes() {
+  const PAGE = 1000;
+  const rows: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabaseAdmin
+      .from("quotes")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) return { data: null, error };
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE) return { data: rows, error: null };
+  }
+}
+
 export default async function AdminQuotesPage() {
   const session = await getServerSession(authOptions);
   if (!session) redirect("/admin/login");
@@ -20,7 +40,7 @@ export default async function AdminQuotesPage() {
   /* 독립적인 조회는 한 번에 병렬로 — 함수↔Supabase 왕복이 순차로 쌓이면 그대로 지연이 된다.
      (getServerSession 은 JWT 해석이라 DB 왕복이 없어 위에서 먼저 처리) */
   const [quotesRes, artistsRes, assignmentProbe, assignmentRows] = await Promise.all([
-    supabaseAdmin.from("quotes").select("*").order("created_at", { ascending: false }),
+    loadAllQuotes(),
     getAllArtists(),
     // assignments 테이블 존재 확인 — 시트의 배정 UI 잠금/안내 판단용
     supabaseAdmin.from("assignments").select("id").limit(1),
