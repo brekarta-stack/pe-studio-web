@@ -111,6 +111,35 @@ export function dueAlertMail(
   };
 }
 
+/** 문의 접수 알림에 넣는 것 — 고객 이름·연락처·자유 메모는 타입에 없다 */
+export interface InquirySummary {
+  /** 제품 이름 (라벨 변환 후) */
+  product: string;
+  quantity: string;
+  /** 희망 납기 (급한 건이면 "최대한 빠르게") */
+  deliveryDate: string;
+  workerName: string;
+}
+
+/** 담당 제품 문의 접수 알림 — 공고 전에 담당 작업자에게 (예: 팝업북 → 박형미) */
+export function inquiryAlertMail(job: InquirySummary, url: string): MailContent {
+  const product = job.product || "제작 의뢰";
+  const title = `새 ${product} 문의가 들어왔습니다`;
+  const lead = `${job.workerName} 님, ${product} 문의가 새로 접수됐습니다. 운영자가 작업비와 마감일을 정해 공고로 올리면 포털에서 가져갈 수 있습니다.`;
+  const rows: [string, string][] = [
+    ["제품", product],
+    ["수량", job.quantity],
+    ["희망 납기", job.deliveryDate],
+  ];
+  const cta = { label: "작업 공고 보기", url };
+  const foot = `${product} 문의가 들어오면 담당 작업자에게 자동으로 보내는 알림입니다. 고객 정보는 포함하지 않습니다.`;
+  return {
+    subject: `[PE Studio] 새 ${product} 문의 접수`,
+    text: plain(title, rows, lead, cta, foot),
+    html: layout(title, rows, lead, cta, foot),
+  };
+}
+
 /** 포털 로그인 링크 */
 export function loginLinkMail(url: string, ttlMin: number): MailContent {
   const title = "작업자 포털 로그인";

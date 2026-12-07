@@ -90,6 +90,45 @@ export function workerEmail(artistId: string, accountEmail?: string | null): str
   return entry?.email ?? (accountEmail?.trim() || null);
 }
 
+/**
+ * 명단 이메일 → 그 작업자. 포털 계정 이메일과 알림 메일이 다른 작업자(김철호: 계정 gmail, 알림 naver)도
+ * 알림 받는 주소로 로그인 링크를 받을 수 있게 한다. 관리자(오세기)는 구글로만 들어오므로 뺀다.
+ */
+export function rosterWorkerByEmail(email: string | null | undefined): WorkerEntry | null {
+  const e = (email ?? "").trim().toLowerCase();
+  if (!e) return null;
+  return WORKER_ROSTER.find((w) => !w.admin && w.email.toLowerCase() === e) ?? null;
+}
+
+/* ── 문의 접수 알림 — 제품별 담당 작업자 ───────────────────────
+ * 이 제품 문의가 웹 폼으로 들어오면, 공고를 올리기 전에 담당 작업자에게 바로 알린다
+ * (2026-12-07 운영자 요청: 팝업북 → 박형미). 메일에는 고객 신원·연락처·자유 메모를 넣지 않는다.
+ * 키는 quotes.product 값(src/app/api/quote/route.ts 의 product enum). */
+
+export const INQUIRY_ALERT_ROUTES: Readonly<Record<string, readonly string[]>> = {
+  popup: ["artist-03"], // 박형미
+};
+
+export function inquiryAlertArtistIds(product: string | null | undefined): readonly string[] {
+  return INQUIRY_ALERT_ROUTES[product ?? ""] ?? [];
+}
+
+/**
+ * 문의 알림에 넣을 수량·납기. 둘 다 고객이 직접 적는 칸이라 전화번호 같은 글이 들어올 수 있다 —
+ * 숫자 수량과 날짜 형식만 그대로 넘기고 나머지는 "상담 후 확정"으로 바꾼다.
+ */
+export function inquiryAlertFields(q: { quantity: string; deliveryDate: string; rushed: boolean }): {
+  quantity: string;
+  deliveryDate: string;
+} {
+  const qty = (q.quantity ?? "").replace(/[\s,개]/g, "");
+  const due = (q.deliveryDate ?? "").trim();
+  return {
+    quantity: /^\d{1,7}$/.test(qty) && Number(qty) > 0 ? `${Number(qty).toLocaleString("ko-KR")}개` : "상담 후 확정",
+    deliveryDate: q.rushed ? "최대한 빠르게" : isIsoDate(due) ? due : "상담 후 확정",
+  };
+}
+
 /* ── 공고 입력 검증 ─────────────────────────────────────────── */
 
 export const MAX_AMOUNT = 10_000_000_000; // 100억 — 오타(0 하나 더) 방지용 상한
@@ -269,7 +308,36 @@ export function wonText(n: number | null | undefined): string {
 export const LOGIN_LINK_TTL_MIN = 15;
 /** 같은 이메일로 TTL 안에 보낼 수 있는 링크 수 */
 export const LOGIN_LINK_MAX_PER_WINDOW = 5;
+/** 같은 계정으로 24시간 안에 보낼 수 있는 링크 수 — 주소를 아는 누군가가 메일 폭탄을 만들지 못하게 */
+export const LOGIN_LINK_MAX_PER_DAY = 20;
+
+/**
+ * 로그인 뒤 돌아갈 포털 경로. 메일의 "공고 보기"를 눌러 로그인하면 그 공고로 돌아가게 한다.
+ * 포털 안의 단순 경로만 허용한다 — 바깥 주소·쿼리·로그인 화면 자체는 /artist 로 바꾼다(열린 리디렉트 방지).
+ */
+export function safeArtistNext(raw: unknown): string {
+  if (typeof raw !== "string") return "/artist";
+  if (!/^\/artist(\/[A-Za-z0-9_-]+)*$/.test(raw)) return "/artist";
+  if (raw === "/artist/login" || raw.startsWith("/artist/login/")) return "/artist";
+  return raw;
+}
 
 /** 메일 문구는 계정 유무와 상관없이 같다 — 가입 여부를 떠보지 못하게 */
 export const LOGIN_LINK_SENT_MESSAGE =
   "등록된 이메일이면 로그인 링크를 보냈습니다. 메일함(스팸함 포함)을 확인해 주세요. 링크는 15분 동안 쓸 수 있습니다.";
+
+/* ── 캘린더 일정 참조 ───────────────────────────────────────────
+ * 일정은 "그때 연결된 구글 계정"의 기본 캘린더에 들어간다. 나중에 연결 계정이 바뀌면 지울 때
+ * 엉뚱한 캘린더를 찾다 404(=이미 없음)로 성공 처리되고 원래 일정이 남는다. 그래서 calendar_event_id 에
+ * "계정#일정id" 로 계정을 함께 적어 두고, 지울 때 지금 연결과 비교한다. 구글 일정 id 에는 # 가 없다. */
+
+export function packCalendarRef(account: string | null | undefined, eventId: string): string {
+  const a = (account ?? "").trim().toLowerCase();
+  return a ? `${a}#${eventId}` : eventId;
+}
+
+export function unpackCalendarRef(ref: string): { account: string | null; eventId: string } {
+  const i = ref.lastIndexOf("#");
+  if (i <= 0) return { account: null, eventId: ref }; // 예전 기록(계정 없이 id 만)
+  return { account: ref.slice(0, i), eventId: ref.slice(i + 1) };
+}

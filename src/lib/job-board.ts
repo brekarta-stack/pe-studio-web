@@ -29,9 +29,13 @@ import {
   type PostingDraft,
   feeVatText,
   JOB_FEE_TAX_MODE,
+  inquiryAlertArtistIds,
+  inquiryAlertFields,
+  packCalendarRef,
+  unpackCalendarRef,
 } from "./job-board-types";
-import { createCalendarEvent, deleteCalendarEvent, siteBase } from "./google-drive";
-import { dueAlertMail, newJobMail, type JobSummary } from "./job-mail-content";
+import { createCalendarEvent, deleteCalendarEvent, getConnection, siteBase } from "./google-drive";
+import { dueAlertMail, inquiryAlertMail, newJobMail, type JobSummary } from "./job-mail-content";
 import { sendJobMail } from "./job-mail";
 
 const TABLE = "job_postings";
@@ -316,10 +320,10 @@ async function recordCalendar(p: JobPosting, artistId: string, assignmentId: str
   let eventId: string | null = null;
   let calendarError: string | null = null;
   try {
-    const [names, quote] = await Promise.all([artistNames(), quoteLiveness(p.quoteId)]);
+    const [names, quote, conn] = await Promise.all([artistNames(), quoteLiveness(p.quoteId), getConnection()]);
     const worker = names.get(artistId) ?? artistId;
     const product = label(PRODUCT_LABELS, quote?.product ?? "") || "제작 의뢰";
-    eventId = await createCalendarEvent({
+    const createdId = await createCalendarEvent({
       summary: `[작업 마감] ${worker} · ${product}${quote?.quantity ? ` ${quote.quantity}` : ""}`,
       description: [
         `작업자: ${worker}`,
@@ -334,6 +338,8 @@ async function recordCalendar(p: JobPosting, artistId: string, assignmentId: str
         .join("\n"),
       date: p.dueDate!,
     });
+    // 어느 계정 캘린더에 넣었는지 함께 적는다 — 회수할 때 연결 계정이 바뀌었으면 알아챈다
+    eventId = packCalendarRef(conn?.email, createdId);
   } catch (e) {
     calendarError = e instanceof Error ? e.message : String(e);
     console.error("[job-board] calendar failed:", calendarError);
@@ -373,7 +379,13 @@ export async function releasePosting(quoteId: string): Promise<{ calendarError: 
   let calendarError: string | null = null;
   if (p.calendarEventId) {
     try {
-      await deleteCalendarEvent(p.calendarEventId);
+      const { account, eventId } = unpackCalendarRef(p.calendarEventId);
+      const conn = account ? await getConnection() : null;
+      if (account && conn && conn.email.trim().toLowerCase() !== account) {
+        // 지금 연결된 계정에서 지우면 404 가 "이미 없음"으로 성공 처리되고 원래 일정이 남는다
+        throw new Error(`일정이 ${account} 캘린더에 있는데 지금 연결은 ${conn.email} 입니다`);
+      }
+      await deleteCalendarEvent(eventId);
     } catch (e) {
       calendarError = e instanceof Error ? e.message : String(e);
       console.error("[job-board] calendar delete failed:", calendarError);
@@ -534,6 +546,48 @@ export async function notifyNewPosting(p: JobPosting): Promise<{ sent: number; f
     }
   }
   return { sent, failed };
+}
+
+/**
+ * 담당 제품 문의 접수 알림 (예: 팝업북 → 박형미). 웹 폼 문의가 DB 에 저장된 직후 /api/quote 가 부른다.
+ * 고객 이름·연락처·자유 메모는 넘기지 않는다. 담당자가 없는 제품이면 아무것도 하지 않는다.
+ */
+export async function notifyInquiryWorkers(quote: {
+  product: string;
+  quantity: string;
+  deliveryDate: string;
+  rushed: boolean;
+}): Promise<{ sent: string[]; failed: string[] }> {
+  const ids = inquiryAlertArtistIds(quote.product);
+  const result = { sent: [] as string[], failed: [] as string[] };
+  if (ids.length === 0) return result;
+
+  const [names, accounts] = await Promise.all([artistNames(), accountEmails()]);
+  const product = label(PRODUCT_LABELS, quote.product) || "제작 의뢰";
+  const url = `${siteBase()}/artist/jobs`;
+  for (const artistId of ids) {
+    const to = workerEmail(artistId, accounts.get(artistId));
+    if (!to) {
+      result.failed.push(`${artistId}(메일 주소 없음)`);
+      continue;
+    }
+    try {
+      const content = inquiryAlertMail(
+        {
+          product,
+          ...inquiryAlertFields(quote),
+          workerName: names.get(artistId) ?? WORKER_ROSTER.find((w) => w.artistId === artistId)?.name ?? "작업자",
+        },
+        url,
+      );
+      await sendJobMail(to, content);
+      result.sent.push(to);
+    } catch (e) {
+      console.error("[job-board] inquiry alert failed:", e instanceof Error ? e.message : e);
+      result.failed.push(to);
+    }
+  }
+  return result;
 }
 
 export interface AlertRunResult {

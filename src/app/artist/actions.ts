@@ -249,9 +249,10 @@ export async function acceptArtistInvite(
  * 이메일 로그인 링크 요청 — 공개 액션. 계정이 있든 없든, 발송이 실패하든 같은 결과를 돌려준다
  * (가입 여부를 떠보지 못하게). 실제로 보낼지는 requestLoginLink 가 정한다.
  */
-export async function requestEmailLoginLink(email: string): Promise<ActionResult> {
+export async function requestEmailLoginLink(email: string, next?: string): Promise<ActionResult> {
   try {
-    await requestLoginLink(String(email ?? "").slice(0, 200));
+    // next 는 requestLoginLink 안에서 safeArtistNext 로 걸러진다(포털 안 경로만)
+    await requestLoginLink(String(email ?? "").slice(0, 200), typeof next === "string" ? next.slice(0, 200) : undefined);
   } catch (e) {
     /* 발송 실패도 화면에는 같은 결과로 보인다 — 등록된 이메일에서만 오류가 뜨면 가입 여부가 드러난다.
        원인은 로그에 남기고(설정 누락이면 MailNotConfiguredError) 운영자가 Vercel 로그로 본다 */

@@ -77,8 +77,15 @@ export default withAuth(
 
     if (isArtistPath(pathname)) {
       if (isArtistPublicPath(pathname)) return NextResponse.next();
-      // 비로그인·권한 없음은 포털 로그인으로 (어드민 로그인이 아니라)
-      if (!isArtist && !isAdmin) return redirectTo("/artist/login");
+      // 비로그인·권한 없음은 포털 로그인으로 (어드민 로그인이 아니라).
+      // 가려던 경로를 next 로 넘겨 로그인 뒤 돌아오게 한다 — 메일의 "공고 보기"가 그 공고로 이어지도록.
+      // 값 검사는 받는 쪽(safeArtistNext)이 한다.
+      if (!isArtist && !isAdmin) {
+        const url = req.nextUrl.clone();
+        url.pathname = "/artist/login";
+        url.search = pathname === "/artist" ? "" : `?next=${encodeURIComponent(pathname)}`;
+        return NextResponse.redirect(url, 307);
+      }
       return NextResponse.next();
     }
 

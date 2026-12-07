@@ -25,8 +25,16 @@ import {
   parseWon,
   validatePosting,
   workerEmail,
+  inquiryAlertArtistIds,
+  inquiryAlertFields,
+  rosterWorkerByEmail,
+  safeArtistNext,
+  packCalendarRef,
+  unpackCalendarRef,
+  LOGIN_LINK_MAX_PER_DAY,
+  LOGIN_LINK_MAX_PER_WINDOW,
 } from "../src/lib/job-board-types.ts";
-import { dueAlertMail, loginLinkMail, newJobMail } from "../src/lib/job-mail-content.ts";
+import { dueAlertMail, inquiryAlertMail, loginLinkMail, newJobMail } from "../src/lib/job-mail-content.ts";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
@@ -267,4 +275,118 @@ test("작업비는 부가세 방식: 포함가 = 공급가 + 10%(원 미만 절�
 
   const mail = newJobMail({ product: "p", quantity: "", artistFee: 1_500_000, dueDate: "2026-11-20", memo: "" }, "https://x");
   assert.match(mail.text, /작업비: 1,650,000원 \(부가세 포함/);
+});
+
+/* ── 담당 제품 문의 알림 (팝업북 → 박형미, 2026-12-07) ─────────── */
+
+test("문의 알림 담당: 팝업북은 박형미(dinonabi@naver.com), 다른 제품은 아무도 없다", () => {
+  assert.deepEqual([...inquiryAlertArtistIds("popup")], ["artist-03"]);
+  assert.equal(workerEmail("artist-03", "other@gmail.com"), "dinonabi@naver.com");
+  for (const p of ["papercraft", "action", "foamboard", "unsure", "education", "", null, undefined]) {
+    assert.deepEqual([...inquiryAlertArtistIds(p)], [], String(p));
+  }
+});
+
+test("문의 알림 메일: 제품·수량·납기와 포털 공고 링크만, 이름 인사", () => {
+  const m = inquiryAlertMail(
+    { product: "팝업북", quantity: "300", deliveryDate: "2026-12-30", workerName: "박형미" },
+    "https://www.papercraft.kr/artist/jobs",
+  );
+  assert.match(m.subject, /팝업북 문의/);
+  for (const body of [m.text, m.html]) {
+    assert.match(body, /박형미 님/);
+    assert.match(body, /300/);
+    assert.match(body, /2026-12-30/);
+    assert.match(body, /\/artist\/jobs/);
+  }
+});
+
+test("문의 알림: 고객 신원이 메일로 갈 길이 없다 (함수가 받는 값·호출부)", () => {
+  const src = read("src/lib/job-board.ts");
+  const fn = src.slice(src.indexOf("export async function notifyInquiryWorkers"), src.indexOf("export interface AlertRunResult"));
+  assert.ok(fn.length > 100, "notifyInquiryWorkers 가 있어야 한다");
+  for (const banned of ["name", "email", "phone", "notes"]) {
+    assert.doesNotMatch(fn, new RegExp(`quote\\.${banned}\\b`), `quote.${banned} 를 쓰면 안 된다`);
+  }
+  const mail = read("src/lib/job-mail-content.ts");
+  const iface = mail.slice(mail.indexOf("export interface InquirySummary"), mail.indexOf("export function inquiryAlertMail"));
+  assert.doesNotMatch(iface, /email|phone|notes|customer/);
+});
+
+test("문의 알림: /api/quote 는 DB 저장이 성공한 뒤에만, 응답 직전에 보낸다", () => {
+  const route = read("src/app/api/quote/route.ts");
+  const call = route.indexOf("await notifyInquiryWorkers(submission)");
+  assert.ok(call > 0);
+  assert.equal(route.indexOf("notifyInquiryWorkers(", call + 30), -1, "한 곳에서만 부른다");
+  const fallback = route.indexOf("if (dbErrorText !== null)");
+  assert.ok(fallback > 0 && call > route.indexOf("return NextResponse.json(submission", fallback), "DB 실패 대체 경로 뒤(정상 경로)에 있어야 한다");
+});
+
+/* ── 로그인: 명단 알림 주소 · 돌아갈 경로 · 발송 상한 ─────────── */
+
+test("rosterWorkerByEmail: 알림 주소로 작업자를 찾는다 — 대소문자 무시, 관리자(오세기)는 제외", () => {
+  assert.equal(rosterWorkerByEmail("finalpaper@naver.com")?.artistId, "artist-01");
+  assert.equal(rosterWorkerByEmail(" FinalPaper@Naver.com ")?.artistId, "artist-01");
+  assert.equal(rosterWorkerByEmail("dinonabi@naver.com")?.artistId, "artist-03");
+  assert.equal(rosterWorkerByEmail("ask@papercraft.kr"), null);
+  assert.equal(rosterWorkerByEmail("nobody@naver.com"), null);
+  assert.equal(rosterWorkerByEmail(""), null);
+});
+
+test("로그인 링크: 토큰에는 계정 이메일, 메일은 입력한 주소로 — 막힌 계정은 명단으로 우회하지 않는다", () => {
+  const src = read("src/lib/login-links.ts");
+  assert.match(src, /email: accountEmail/);
+  assert.match(src, /sendJobMail\(email, loginLinkMail/);
+  assert.match(src, /direct\.status === "disabled" \|\| direct\.status === "rejected"\)\) return null;/);
+  assert.match(src, /nullsFirst: false/);
+});
+
+test("문의 알림 수량·납기: 숫자·날짜만 그대로, 고객이 적은 다른 글은 걸러낸다", () => {
+  assert.deepEqual(inquiryAlertFields({ quantity: "1,200", deliveryDate: "2026-12-30", rushed: false }), {
+    quantity: "1,200개", deliveryDate: "2026-12-30",
+  });
+  assert.deepEqual(inquiryAlertFields({ quantity: "300개", deliveryDate: "", rushed: true }), {
+    quantity: "300개", deliveryDate: "최대한 빠르게",
+  });
+  assert.deepEqual(inquiryAlertFields({ quantity: "010-1234-5678", deliveryDate: "연락주세요 010-1234-5678", rushed: false }), {
+    quantity: "상담 후 확정", deliveryDate: "상담 후 확정",
+  });
+  assert.equal(inquiryAlertFields({ quantity: "0", deliveryDate: "2026-02-30", rushed: false }).deliveryDate, "상담 후 확정");
+  assert.equal(inquiryAlertFields({ quantity: "0", deliveryDate: "", rushed: false }).quantity, "상담 후 확정");
+});
+
+test("로그인 링크 상한: 15분 5통 + 하루 20통", () => {
+  assert.equal(LOGIN_LINK_MAX_PER_WINDOW, 5);
+  assert.equal(LOGIN_LINK_MAX_PER_DAY, 20);
+  assert.match(read("src/lib/login-links.ts"), /countSince\(accountEmail, 24 \* 60\)\) >= LOGIN_LINK_MAX_PER_DAY/);
+});
+
+test("safeArtistNext: 포털 안 단순 경로만 통과, 나머지는 /artist", () => {
+  assert.equal(safeArtistNext("/artist/jobs/8c1d8abc-9e93-4a74-9156-fa9019dced2e"), "/artist/jobs/8c1d8abc-9e93-4a74-9156-fa9019dced2e");
+  assert.equal(safeArtistNext("/artist/works/abc"), "/artist/works/abc");
+  assert.equal(safeArtistNext("/artist"), "/artist");
+  for (const bad of [
+    "https://evil.example/artist", "//evil.example", "/artist/../admin", "/artist/jobs?x=1",
+    "/admin", "/artist/login", "/artist/login/verify", "/artistx", "", null, undefined, 42,
+  ]) {
+    assert.equal(safeArtistNext(bad), "/artist", String(bad));
+  }
+});
+
+test("프록시: 비로그인으로 포털 하위 경로에 오면 next 를 붙여 로그인으로 보낸다", () => {
+  const src = read("src/proxy.ts");
+  assert.match(src, /url\.pathname = "\/artist\/login";/);
+  assert.match(src, /\?next=\$\{encodeURIComponent\(pathname\)\}/);
+});
+
+/* ── 캘린더 일정 참조 ─────────────────────────────────────── */
+
+test("캘린더 참조: 계정#id 로 묶고 풀며, 예전 id 만 있는 기록도 읽는다", () => {
+  assert.equal(packCalendarRef("Ask@Papercraft.kr", "abc123"), "ask@papercraft.kr#abc123");
+  assert.equal(packCalendarRef(null, "abc123"), "abc123");
+  assert.equal(packCalendarRef("  ", "abc123"), "abc123");
+  assert.deepEqual(unpackCalendarRef("ask@papercraft.kr#abc123"), { account: "ask@papercraft.kr", eventId: "abc123" });
+  assert.deepEqual(unpackCalendarRef("abc123"), { account: null, eventId: "abc123" });
+  const src = read("src/lib/job-board.ts");
+  assert.match(src, /conn\.email\.trim\(\)\.toLowerCase\(\) !== account/, "회수 때 연결 계정이 다르면 지우지 않고 알린다");
 });
