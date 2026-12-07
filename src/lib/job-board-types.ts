@@ -90,6 +90,65 @@ export function workerEmail(artistId: string, accountEmail?: string | null): str
   return entry?.email ?? (accountEmail?.trim() || null);
 }
 
+/**
+ * 명단 이메일 → 그 작업자. 포털 계정 이메일과 알림 메일이 다른 작업자(김철호: 계정 gmail, 알림 naver)도
+ * 알림 받는 주소로 로그인 링크를 받을 수 있게 한다. 관리자(오세기)는 구글로만 들어오므로 뺀다.
+ */
+export function rosterWorkerByEmail(email: string | null | undefined): WorkerEntry | null {
+  const e = (email ?? "").trim().toLowerCase();
+  if (!e) return null;
+  return WORKER_ROSTER.find((w) => !w.admin && w.email.toLowerCase() === e) ?? null;
+}
+
+/* ── 공고 알림 — 제품별 담당 작업자 ──────────────────────────
+ * 운영자가 작업비·마감일을 넣어 공고를 올릴 때 나가는 "새 공고" 메일의 받는 사람.
+ * 여기 적힌 제품이면 담당 작업자에게만, 아니면 작업자 전원에게 보낸다(2026-12-07 운영자 결정:
+ * 팝업북 → 박형미에게만). 포털 노출·가져가기는 제품과 상관없이 모든 작업자에게 그대로 열려 있다.
+ * 키는 quotes.product 값(src/app/api/quote/route.ts 의 product enum). */
+
+export const POSTING_ALERT_ROUTES: Readonly<Record<string, readonly string[]>> = {
+  popup: ["artist-03"], // 박형미
+};
+
+/** 이 제품 공고를 따로 알릴 담당 작업자. 비었으면 전원에게 알린다 */
+export function postingAlertArtistIds(product: string | null | undefined): readonly string[] {
+  return POSTING_ALERT_ROUTES[product ?? ""] ?? [];
+}
+
+/** 담당 작업자 이름 — 명단 이름이 우선, 없으면 artists 표 이름, 그것도 없으면 id */
+export function postingAlertNames(product: string | null | undefined, names?: ReadonlyMap<string, string>): string[] {
+  return postingAlertArtistIds(product).map(
+    (id) => WORKER_ROSTER.find((w) => w.artistId === id)?.name ?? names?.get(id) ?? id,
+  );
+}
+
+/**
+ * 새 공고 메일 받는 사람. 담당이 있는 제품이면 그 사람(들)만, 아니면 명단 + 승인된 포털 계정 전원.
+ * accounts 는 승인된 포털 계정의 artistId → 이메일. missing 은 담당인데 메일 주소가 없는 작업자.
+ */
+export function postingRecipients(
+  product: string | null | undefined,
+  accounts: ReadonlyMap<string, string>,
+): { to: string[]; missing: string[] } {
+  const to = new Set<string>();
+  const missing: string[] = [];
+  const owners = postingAlertArtistIds(product);
+  if (owners.length > 0) {
+    for (const id of owners) {
+      const e = workerEmail(id, accounts.get(id));
+      if (e) to.add(e.toLowerCase());
+      else missing.push(id);
+    }
+  } else {
+    for (const w of WORKER_ROSTER) to.add(w.email.toLowerCase());
+    for (const [id, email] of accounts) {
+      const e = workerEmail(id, email);
+      if (e) to.add(e.toLowerCase());
+    }
+  }
+  return { to: [...to], missing };
+}
+
 /* ── 공고 입력 검증 ─────────────────────────────────────────── */
 
 export const MAX_AMOUNT = 10_000_000_000; // 100억 — 오타(0 하나 더) 방지용 상한
@@ -269,7 +328,36 @@ export function wonText(n: number | null | undefined): string {
 export const LOGIN_LINK_TTL_MIN = 15;
 /** 같은 이메일로 TTL 안에 보낼 수 있는 링크 수 */
 export const LOGIN_LINK_MAX_PER_WINDOW = 5;
+/** 같은 계정으로 24시간 안에 보낼 수 있는 링크 수 — 주소를 아는 누군가가 메일 폭탄을 만들지 못하게 */
+export const LOGIN_LINK_MAX_PER_DAY = 20;
+
+/**
+ * 로그인 뒤 돌아갈 포털 경로. 메일의 "공고 보기"를 눌러 로그인하면 그 공고로 돌아가게 한다.
+ * 포털 안의 단순 경로만 허용한다 — 바깥 주소·쿼리·로그인 화면 자체는 /artist 로 바꾼다(열린 리디렉트 방지).
+ */
+export function safeArtistNext(raw: unknown): string {
+  if (typeof raw !== "string") return "/artist";
+  if (!/^\/artist(\/[A-Za-z0-9_-]+)*$/.test(raw)) return "/artist";
+  if (raw === "/artist/login" || raw.startsWith("/artist/login/")) return "/artist";
+  return raw;
+}
 
 /** 메일 문구는 계정 유무와 상관없이 같다 — 가입 여부를 떠보지 못하게 */
 export const LOGIN_LINK_SENT_MESSAGE =
   "등록된 이메일이면 로그인 링크를 보냈습니다. 메일함(스팸함 포함)을 확인해 주세요. 링크는 15분 동안 쓸 수 있습니다.";
+
+/* ── 캘린더 일정 참조 ───────────────────────────────────────────
+ * 일정은 "그때 연결된 구글 계정"의 기본 캘린더에 들어간다. 나중에 연결 계정이 바뀌면 지울 때
+ * 엉뚱한 캘린더를 찾다 404(=이미 없음)로 성공 처리되고 원래 일정이 남는다. 그래서 calendar_event_id 에
+ * "계정#일정id" 로 계정을 함께 적어 두고, 지울 때 지금 연결과 비교한다. 구글 일정 id 에는 # 가 없다. */
+
+export function packCalendarRef(account: string | null | undefined, eventId: string): string {
+  const a = (account ?? "").trim().toLowerCase();
+  return a ? `${a}#${eventId}` : eventId;
+}
+
+export function unpackCalendarRef(ref: string): { account: string | null; eventId: string } {
+  const i = ref.lastIndexOf("#");
+  if (i <= 0) return { account: null, eventId: ref }; // 예전 기록(계정 없이 id 만)
+  return { account: ref.slice(0, i), eventId: ref.slice(i + 1) };
+}

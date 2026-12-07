@@ -44,6 +44,8 @@ export interface JobRow {
   claimedByName: string | null;
   assignmentStatus: AssignmentStatus | null;
   assignmentProgress: number | null;
+  /** 이 제품 공고 메일을 받을 담당 작업자 이름(예: 팝업북 → "박형미"). null 이면 작업자 전원 */
+  notifyOnly: string | null;
 }
 
 type Filter = "all" | JobStatus;
@@ -176,7 +178,9 @@ function PostingEditor({ row, ready }: { row: JobRow; ready: boolean }) {
         {!isOpen && (
           <label className="ml-1 flex items-center gap-1.5 text-xs text-slate-500">
             <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={pending} />
-            올릴 때 작업자에게 메일로 알리기
+            {row.notifyOnly
+              ? `올릴 때 ${row.notifyOnly} 님에게만 메일로 알리기 (${row.product} 담당)`
+              : "올릴 때 작업자 전원에게 메일로 알리기"}
           </label>
         )}
         {pending && <span className="text-xs text-slate-400">처리 중…</span>}

@@ -29,8 +29,11 @@ import {
   type PostingDraft,
   feeVatText,
   JOB_FEE_TAX_MODE,
+  postingRecipients,
+  packCalendarRef,
+  unpackCalendarRef,
 } from "./job-board-types";
-import { createCalendarEvent, deleteCalendarEvent, siteBase } from "./google-drive";
+import { createCalendarEvent, deleteCalendarEvent, getConnection, siteBase } from "./google-drive";
 import { dueAlertMail, newJobMail, type JobSummary } from "./job-mail-content";
 import { sendJobMail } from "./job-mail";
 
@@ -316,10 +319,10 @@ async function recordCalendar(p: JobPosting, artistId: string, assignmentId: str
   let eventId: string | null = null;
   let calendarError: string | null = null;
   try {
-    const [names, quote] = await Promise.all([artistNames(), quoteLiveness(p.quoteId)]);
+    const [names, quote, conn] = await Promise.all([artistNames(), quoteLiveness(p.quoteId), getConnection()]);
     const worker = names.get(artistId) ?? artistId;
     const product = label(PRODUCT_LABELS, quote?.product ?? "") || "제작 의뢰";
-    eventId = await createCalendarEvent({
+    const createdId = await createCalendarEvent({
       summary: `[작업 마감] ${worker} · ${product}${quote?.quantity ? ` ${quote.quantity}` : ""}`,
       description: [
         `작업자: ${worker}`,
@@ -334,6 +337,8 @@ async function recordCalendar(p: JobPosting, artistId: string, assignmentId: str
         .join("\n"),
       date: p.dueDate!,
     });
+    // 어느 계정 캘린더에 넣었는지 함께 적는다 — 회수할 때 연결 계정이 바뀌었으면 알아챈다
+    eventId = packCalendarRef(conn?.email, createdId);
   } catch (e) {
     calendarError = e instanceof Error ? e.message : String(e);
     console.error("[job-board] calendar failed:", calendarError);
@@ -373,7 +378,13 @@ export async function releasePosting(quoteId: string): Promise<{ calendarError: 
   let calendarError: string | null = null;
   if (p.calendarEventId) {
     try {
-      await deleteCalendarEvent(p.calendarEventId);
+      const { account, eventId } = unpackCalendarRef(p.calendarEventId);
+      const conn = account ? await getConnection() : null;
+      if (account && conn && conn.email.trim().toLowerCase() !== account) {
+        // 지금 연결된 계정에서 지우면 404 가 "이미 없음"으로 성공 처리되고 원래 일정이 남는다
+        throw new Error(`일정이 ${account} 캘린더에 있는데 지금 연결은 ${conn.email} 입니다`);
+      }
+      await deleteCalendarEvent(eventId);
     } catch (e) {
       calendarError = e instanceof Error ? e.message : String(e);
       console.error("[job-board] calendar delete failed:", calendarError);
@@ -511,19 +522,20 @@ async function accountEmails(): Promise<Map<string, string>> {
   );
 }
 
-/** 새 공고 안내 — 명단 + 승인된 포털 계정 전원. 보낸 주소 수와 실패 목록을 돌려준다 */
+/**
+ * 새 공고 안내 — 운영자가 작업비·마감일을 넣어 공고를 올린 뒤에만 부른다.
+ * 담당 작업자가 정해진 제품(팝업북 → 박형미)이면 그 사람에게만, 아니면 명단 + 승인된 포털 계정 전원.
+ * 보낸 주소 수와 실패 목록을 돌려준다.
+ */
 export async function notifyNewPosting(p: JobPosting): Promise<{ sent: number; failed: string[] }> {
   const quote = await quoteLiveness(p.quoteId);
+  // 문의를 못 읽으면 제품(=받는 사람)을 모른다 — 전원 발송으로 넘어가지 않고 보내지 않는다
+  if (!quote) return { sent: 0, failed: ["문의를 읽지 못해 메일을 보내지 않았습니다"] };
   const accounts = await accountEmails();
-  const recipients = new Set<string>();
-  for (const w of WORKER_ROSTER) recipients.add(w.email.toLowerCase());
-  for (const [artistId, email] of accounts) {
-    const e = workerEmail(artistId, email);
-    if (e) recipients.add(e.toLowerCase());
-  }
+  const { to: recipients, missing } = postingRecipients(quote.product, accounts);
+  const failed: string[] = missing.map((id) => `${id}(메일 주소 없음)`);
   const content = newJobMail(summaryOf(p, quote), `${siteBase()}/artist/jobs/${p.id}`);
   let sent = 0;
-  const failed: string[] = [];
   for (const to of recipients) {
     try {
       await sendJobMail(to, content);

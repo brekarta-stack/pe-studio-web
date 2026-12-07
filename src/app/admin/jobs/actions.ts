@@ -35,7 +35,7 @@ function revalidate() {
 }
 
 /**
- * 공고 저장. open=true 면 공고로 올린다. notify=true 면 처음 올라갈 때 작업자 전원에게 메일.
+ * 공고 저장. open=true 면 공고로 올린다. notify=true 면 처음 올라갈 때 새 공고 메일 — 작업자 전원, 담당 제품(팝업북 → 박형미)이면 그 사람에게만.
  * 메일 실패는 공고를 되돌리지 않는다 — 공고는 이미 포털에 보이고, 실패한 주소만 알려 준다.
  */
 export async function saveJobPosting(
