@@ -28,6 +28,7 @@ import {
   postingAlertArtistIds,
   postingAlertNames,
   postingRecipients,
+  toFeedItem,
   rosterWorkerByEmail,
   safeArtistNext,
   packCalendarRef,
@@ -383,4 +384,45 @@ test("캘린더 참조: 계정#id 로 묶고 풀며, 예전 id 만 있는 기록
   assert.deepEqual(unpackCalendarRef("abc123"), { account: null, eventId: "abc123" });
   const src = read("src/lib/job-board.ts");
   assert.match(src, /conn\.email\.trim\(\)\.toLowerCase\(\) !== account/, "회수 때 연결 계정이 다르면 지우지 않고 알린다");
+});
+
+/* ── 슬랙 중계 피드 (/api/jobs/feed) ─────────────────────────── */
+
+const posting = (over = {}) => ({
+  id: "p1", quoteId: "q1", status: "claimed", clientAmount: 9_900_000, artistFee: 1_500_000, dueDate: "2026-12-30",
+  memo: "", openedAt: "t0", claimedBy: "artist-03", claimedAt: "t1", assignmentId: "a1", calendarEventId: null,
+  calendarError: null, alert50At: null, alert25At: null, alert10At: null, createdAt: "t", updatedAt: "t", ...over,
+});
+
+test("피드: 운영자 채널용 — 고객 이름·작업비(부가세 포함)·담당·가져간 사람, 견적가와 연락처는 없다", () => {
+  const item = toFeedItem(
+    posting(),
+    { name: "홍길동", product: "popup", quantity: "300", productLabel: "팝업북", email: "x@y", phone: "010" },
+    { status: "working", progress: 40 },
+    new Map(),
+    "https://www.papercraft.kr",
+  );
+  assert.equal(item.customer, "홍길동");
+  assert.equal(item.feeTotal, 1_650_000);
+  assert.equal(item.claimedByName, "박형미", "artists 표에 이름이 없으면 명단 이름");
+  assert.equal(item.notifyOnly, "박형미");
+  assert.equal(item.progress, 40);
+  assert.equal(item.adminUrl, "https://www.papercraft.kr/admin/jobs");
+  const json = JSON.stringify(item);
+  assert.doesNotMatch(json, /9900000|x@y|"010"/, "견적가·이메일·전화는 피드에 없다");
+  assert.ok(!("clientAmount" in item));
+});
+
+test("피드: 다른 제품은 담당 없음(null), 문의가 없어도 깨지지 않는다", () => {
+  const item = toFeedItem(posting({ status: "draft", claimedBy: null, artistFee: null }), null, null, new Map(), "https://x");
+  assert.equal(item.notifyOnly, null);
+  assert.equal(item.feeTotal, null);
+  assert.equal(item.product, "제작 의뢰");
+  assert.equal(item.claimedByName, null);
+});
+
+test("피드 라우트: 맥 작업자 토큰으로만, 읽기 전용(GET)", () => {
+  const src = read("src/app/api/jobs/feed/route.ts");
+  assert.match(src, /if \(!workerTokenMatches\(req\)\) return NextResponse\.json\(\{ error: "Unauthorized" \}, \{ status: 401 \}\)/);
+  assert.doesNotMatch(src, /export (async )?function (POST|PUT|PATCH|DELETE)/);
 });

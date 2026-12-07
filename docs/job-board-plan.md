@@ -95,6 +95,19 @@ RLS 켜고 정책 없음(서비스 롤 전용) — 기존 표와 같다.
 - `/api/cron/job-alerts` — `CRON_SECRET`(Vercel 크론) 또는 `OUTREACH_INTAKE_TOKEN`(맥 작업자) 인증.
 - Vercel Hobby 는 크론이 하루 1회라 촘촘한 알림은 **맥 launchd 가 15분마다** 호출하고(`com.agent.job-alerts`), Vercel 크론(매일 09:00 KST)은 맥이 꺼졌을 때의 안전망.
 
+### 슬랙 알림 (2026-12-08)
+
+공고마다 슬랙 **#biz-페이퍼크래프트사업**(C0B7R48MAL8)에 스레드 하나를 열고 변화를 답글로 단다 — 공고 올림(작업비·마감·메일 대상),
+조건 변경, 내림, 가져감, 작업 상태(검수 요청·완료), 진행률, 마감 알림 메일 발송, 캘린더 실패, 회수.
+
+- 웹 앱(Vercel)에는 슬랙 토큰이 없다. `GET /api/jobs/feed`(맥 작업자 토큰, 읽기 전용)가 공고 전부의 지금 모습을 주고,
+  맥의 `~/agents-bd/scripts/job_slack_relay.py` 가 지난 모습(`~/agents-bd/state/job-slack.json`)과 비교해 바뀐 것만 올린다.
+  토큰은 맥 봇(agent-log 와 같은 `SLACK_BOT_TOKEN`).
+- 맥 `com.agent.job-alerts`(15분)가 마감 알림 점검 뒤 이어서 부른다 — 알림은 최대 15분 늦게 뜬다.
+- 피드에는 고객 이름은 넣고 연락처와 견적가는 넣지 않는다(운영자 채널).
+- 상태 파일이 없으면 첫 실행은 저장만 하고 보내지 않는다. 보내기 실패는 그 공고만 다음 점검에 다시 보낸다.
+  로그 `~/agents-bd/logs/studio/job-slack.log`.
+
 ## 8. 사람 손이 필요한 것
 
 1. Supabase SQL Editor 에서 `supabase/migrations/20261113_job_board.sql` 실행

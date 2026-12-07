@@ -361,3 +361,64 @@ export function unpackCalendarRef(ref: string): { account: string | null; eventI
   if (i <= 0) return { account: null, eventId: ref }; // 예전 기록(계정 없이 id 만)
   return { account: ref.slice(0, i), eventId: ref.slice(i + 1) };
 }
+
+/* ── 슬랙 중계 피드 ─────────────────────────────────────────────
+ * 맥의 job_slack_relay.py 가 15분마다 GET /api/jobs/feed 로 읽어, 지난 모습과 달라진 것을
+ * 슬랙 #biz-페이퍼크래프트사업 에 공고별 스레드로 올린다(docs/job-board-plan.md §7).
+ * 운영자 채널이라 고객 이름은 넣되 연락처와 견적가(client_amount)는 넣지 않는다. */
+
+export interface JobFeedItem {
+  id: string;
+  quoteId: string;
+  status: JobStatus;
+  product: string;
+  quantity: string;
+  customer: string;
+  /** 작업비 공급가 / 부가세 포함가 */
+  artistFee: number | null;
+  feeTotal: number | null;
+  dueDate: string | null;
+  openedAt: string | null;
+  claimedByName: string | null;
+  claimedAt: string | null;
+  assignmentStatus: string | null;
+  progress: number | null;
+  alert50At: string | null;
+  alert25At: string | null;
+  alert10At: string | null;
+  calendarError: string | null;
+  /** 새 공고 메일을 담당자에게만 보내는 제품이면 그 이름(예: "박형미"), 아니면 null(전원) */
+  notifyOnly: string | null;
+  adminUrl: string;
+}
+
+export function toFeedItem(
+  p: JobPosting,
+  quote: { name?: string | null; product?: string | null; quantity?: string | null; productLabel: string } | null,
+  assignment: { status: string; progress: number } | null,
+  names: ReadonlyMap<string, string>,
+  siteBase: string,
+): JobFeedItem {
+  return {
+    id: p.id,
+    quoteId: p.quoteId,
+    status: p.status,
+    product: quote?.productLabel || "제작 의뢰",
+    quantity: quote?.quantity ?? "",
+    customer: quote?.name ?? "",
+    artistFee: p.artistFee,
+    feeTotal: p.artistFee == null ? null : feeBreakdown(p.artistFee).total,
+    dueDate: p.dueDate,
+    openedAt: p.openedAt,
+    claimedByName: p.claimedBy ? names.get(p.claimedBy) ?? WORKER_ROSTER.find((w) => w.artistId === p.claimedBy)?.name ?? p.claimedBy : null,
+    claimedAt: p.claimedAt,
+    assignmentStatus: assignment?.status ?? null,
+    progress: assignment?.progress ?? null,
+    alert50At: p.alert50At,
+    alert25At: p.alert25At,
+    alert10At: p.alert10At,
+    calendarError: p.calendarError,
+    notifyOnly: postingAlertNames(quote?.product, names).join(", ") || null,
+    adminUrl: `${siteBase}/admin/jobs`,
+  };
+}

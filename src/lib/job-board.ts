@@ -10,7 +10,7 @@
 
 import { supabaseAdmin } from "./supabase-admin";
 import { getAllArtists } from "./artists";
-import { createAssignment, getAssignment, listAssignmentsByQuote, updateAssignment } from "./assignments";
+import { createAssignment, getAssignment, listAssignments, listAssignmentsByQuote, updateAssignment } from "./assignments";
 import { isActiveStage } from "./assignment-types";
 import { toBrief } from "./artist-portal";
 import type { WorkBrief } from "./artist-portal-types";
@@ -30,6 +30,8 @@ import {
   feeVatText,
   JOB_FEE_TAX_MODE,
   postingRecipients,
+  toFeedItem,
+  type JobFeedItem,
   packCalendarRef,
   unpackCalendarRef,
 } from "./job-board-types";
@@ -633,4 +635,32 @@ export async function processDueAlerts(now = Date.now()): Promise<AlertRunResult
     }
   }
   return result;
+}
+
+/* ── 슬랙 중계 피드 ───────────────────────────────────────── */
+
+/** 공고 전부의 지금 모습 — 맥의 슬랙 중계(job_slack_relay.py)가 지난 모습과 비교한다 */
+export async function listJobFeed(): Promise<JobFeedItem[]> {
+  const postings = await listPostings();
+  if (postings.length === 0) return [];
+  const [{ data: quotes, error }, names, assignments] = await Promise.all([
+    supabaseAdmin.from("quotes").select("id, name, product, quantity").in("id", postings.map((p) => p.quoteId)),
+    artistNames(),
+    listAssignments(),
+  ]);
+  if (error) raise(error);
+  const quoteById = new Map((quotes ?? []).map((q) => [q.id as string, q]));
+  const assignmentById = new Map(assignments.map((a) => [a.id, a]));
+  const base = siteBase();
+  return postings.map((p) => {
+    const q = quoteById.get(p.quoteId);
+    const a = p.assignmentId ? assignmentById.get(p.assignmentId) : undefined;
+    return toFeedItem(
+      p,
+      q ? { ...q, productLabel: label(PRODUCT_LABELS, q.product ?? "") || q.product || "" } : null,
+      a ? { status: a.status, progress: a.progress } : null,
+      names,
+      base,
+    );
+  });
 }
