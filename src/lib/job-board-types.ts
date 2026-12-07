@@ -100,33 +100,53 @@ export function rosterWorkerByEmail(email: string | null | undefined): WorkerEnt
   return WORKER_ROSTER.find((w) => !w.admin && w.email.toLowerCase() === e) ?? null;
 }
 
-/* ── 문의 접수 알림 — 제품별 담당 작업자 ───────────────────────
- * 이 제품 문의가 웹 폼으로 들어오면, 공고를 올리기 전에 담당 작업자에게 바로 알린다
- * (2026-12-07 운영자 요청: 팝업북 → 박형미). 메일에는 고객 신원·연락처·자유 메모를 넣지 않는다.
+/* ── 공고 알림 — 제품별 담당 작업자 ──────────────────────────
+ * 운영자가 작업비·마감일을 넣어 공고를 올릴 때 나가는 "새 공고" 메일의 받는 사람.
+ * 여기 적힌 제품이면 담당 작업자에게만, 아니면 작업자 전원에게 보낸다(2026-12-07 운영자 결정:
+ * 팝업북 → 박형미에게만). 포털 노출·가져가기는 제품과 상관없이 모든 작업자에게 그대로 열려 있다.
  * 키는 quotes.product 값(src/app/api/quote/route.ts 의 product enum). */
 
-export const INQUIRY_ALERT_ROUTES: Readonly<Record<string, readonly string[]>> = {
+export const POSTING_ALERT_ROUTES: Readonly<Record<string, readonly string[]>> = {
   popup: ["artist-03"], // 박형미
 };
 
-export function inquiryAlertArtistIds(product: string | null | undefined): readonly string[] {
-  return INQUIRY_ALERT_ROUTES[product ?? ""] ?? [];
+/** 이 제품 공고를 따로 알릴 담당 작업자. 비었으면 전원에게 알린다 */
+export function postingAlertArtistIds(product: string | null | undefined): readonly string[] {
+  return POSTING_ALERT_ROUTES[product ?? ""] ?? [];
+}
+
+/** 담당 작업자 이름 — 명단 이름이 우선, 없으면 artists 표 이름, 그것도 없으면 id */
+export function postingAlertNames(product: string | null | undefined, names?: ReadonlyMap<string, string>): string[] {
+  return postingAlertArtistIds(product).map(
+    (id) => WORKER_ROSTER.find((w) => w.artistId === id)?.name ?? names?.get(id) ?? id,
+  );
 }
 
 /**
- * 문의 알림에 넣을 수량·납기. 둘 다 고객이 직접 적는 칸이라 전화번호 같은 글이 들어올 수 있다 —
- * 숫자 수량과 날짜 형식만 그대로 넘기고 나머지는 "상담 후 확정"으로 바꾼다.
+ * 새 공고 메일 받는 사람. 담당이 있는 제품이면 그 사람(들)만, 아니면 명단 + 승인된 포털 계정 전원.
+ * accounts 는 승인된 포털 계정의 artistId → 이메일. missing 은 담당인데 메일 주소가 없는 작업자.
  */
-export function inquiryAlertFields(q: { quantity: string; deliveryDate: string; rushed: boolean }): {
-  quantity: string;
-  deliveryDate: string;
-} {
-  const qty = (q.quantity ?? "").replace(/[\s,개]/g, "");
-  const due = (q.deliveryDate ?? "").trim();
-  return {
-    quantity: /^\d{1,7}$/.test(qty) && Number(qty) > 0 ? `${Number(qty).toLocaleString("ko-KR")}개` : "상담 후 확정",
-    deliveryDate: q.rushed ? "최대한 빠르게" : isIsoDate(due) ? due : "상담 후 확정",
-  };
+export function postingRecipients(
+  product: string | null | undefined,
+  accounts: ReadonlyMap<string, string>,
+): { to: string[]; missing: string[] } {
+  const to = new Set<string>();
+  const missing: string[] = [];
+  const owners = postingAlertArtistIds(product);
+  if (owners.length > 0) {
+    for (const id of owners) {
+      const e = workerEmail(id, accounts.get(id));
+      if (e) to.add(e.toLowerCase());
+      else missing.push(id);
+    }
+  } else {
+    for (const w of WORKER_ROSTER) to.add(w.email.toLowerCase());
+    for (const [id, email] of accounts) {
+      const e = workerEmail(id, email);
+      if (e) to.add(e.toLowerCase());
+    }
+  }
+  return { to: [...to], missing };
 }
 
 /* ── 공고 입력 검증 ─────────────────────────────────────────── */

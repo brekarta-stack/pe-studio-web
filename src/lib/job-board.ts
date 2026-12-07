@@ -29,13 +29,12 @@ import {
   type PostingDraft,
   feeVatText,
   JOB_FEE_TAX_MODE,
-  inquiryAlertArtistIds,
-  inquiryAlertFields,
+  postingRecipients,
   packCalendarRef,
   unpackCalendarRef,
 } from "./job-board-types";
 import { createCalendarEvent, deleteCalendarEvent, getConnection, siteBase } from "./google-drive";
-import { dueAlertMail, inquiryAlertMail, newJobMail, type JobSummary } from "./job-mail-content";
+import { dueAlertMail, newJobMail, type JobSummary } from "./job-mail-content";
 import { sendJobMail } from "./job-mail";
 
 const TABLE = "job_postings";
@@ -523,19 +522,20 @@ async function accountEmails(): Promise<Map<string, string>> {
   );
 }
 
-/** 새 공고 안내 — 명단 + 승인된 포털 계정 전원. 보낸 주소 수와 실패 목록을 돌려준다 */
+/**
+ * 새 공고 안내 — 운영자가 작업비·마감일을 넣어 공고를 올린 뒤에만 부른다.
+ * 담당 작업자가 정해진 제품(팝업북 → 박형미)이면 그 사람에게만, 아니면 명단 + 승인된 포털 계정 전원.
+ * 보낸 주소 수와 실패 목록을 돌려준다.
+ */
 export async function notifyNewPosting(p: JobPosting): Promise<{ sent: number; failed: string[] }> {
   const quote = await quoteLiveness(p.quoteId);
+  // 문의를 못 읽으면 제품(=받는 사람)을 모른다 — 전원 발송으로 넘어가지 않고 보내지 않는다
+  if (!quote) return { sent: 0, failed: ["문의를 읽지 못해 메일을 보내지 않았습니다"] };
   const accounts = await accountEmails();
-  const recipients = new Set<string>();
-  for (const w of WORKER_ROSTER) recipients.add(w.email.toLowerCase());
-  for (const [artistId, email] of accounts) {
-    const e = workerEmail(artistId, email);
-    if (e) recipients.add(e.toLowerCase());
-  }
+  const { to: recipients, missing } = postingRecipients(quote.product, accounts);
+  const failed: string[] = missing.map((id) => `${id}(메일 주소 없음)`);
   const content = newJobMail(summaryOf(p, quote), `${siteBase()}/artist/jobs/${p.id}`);
   let sent = 0;
-  const failed: string[] = [];
   for (const to of recipients) {
     try {
       await sendJobMail(to, content);
@@ -546,48 +546,6 @@ export async function notifyNewPosting(p: JobPosting): Promise<{ sent: number; f
     }
   }
   return { sent, failed };
-}
-
-/**
- * 담당 제품 문의 접수 알림 (예: 팝업북 → 박형미). 웹 폼 문의가 DB 에 저장된 직후 /api/quote 가 부른다.
- * 고객 이름·연락처·자유 메모는 넘기지 않는다. 담당자가 없는 제품이면 아무것도 하지 않는다.
- */
-export async function notifyInquiryWorkers(quote: {
-  product: string;
-  quantity: string;
-  deliveryDate: string;
-  rushed: boolean;
-}): Promise<{ sent: string[]; failed: string[] }> {
-  const ids = inquiryAlertArtistIds(quote.product);
-  const result = { sent: [] as string[], failed: [] as string[] };
-  if (ids.length === 0) return result;
-
-  const [names, accounts] = await Promise.all([artistNames(), accountEmails()]);
-  const product = label(PRODUCT_LABELS, quote.product) || "제작 의뢰";
-  const url = `${siteBase()}/artist/jobs`;
-  for (const artistId of ids) {
-    const to = workerEmail(artistId, accounts.get(artistId));
-    if (!to) {
-      result.failed.push(`${artistId}(메일 주소 없음)`);
-      continue;
-    }
-    try {
-      const content = inquiryAlertMail(
-        {
-          product,
-          ...inquiryAlertFields(quote),
-          workerName: names.get(artistId) ?? WORKER_ROSTER.find((w) => w.artistId === artistId)?.name ?? "작업자",
-        },
-        url,
-      );
-      await sendJobMail(to, content);
-      result.sent.push(to);
-    } catch (e) {
-      console.error("[job-board] inquiry alert failed:", e instanceof Error ? e.message : e);
-      result.failed.push(to);
-    }
-  }
-  return result;
 }
 
 export interface AlertRunResult {

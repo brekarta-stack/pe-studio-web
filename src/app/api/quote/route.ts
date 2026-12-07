@@ -8,7 +8,6 @@ import { parseAcquisition } from "@/lib/analytics";
 import { ORDER_TYPE_SPECS, parseQuantity } from "@/lib/quote-pricing";
 import { COMPLEXITY_LABELS, MANUAL_OPTION_LABELS, STYLE_LABELS } from "@/lib/quote-labels";
 import { requireAdminApi } from "@/lib/session";
-import { notifyInquiryWorkers } from "@/lib/job-board";
 
 /* ── 견적 알림 메일 발송 (실패해도 사용자 응답에는 영향 없음) ── */
 const PRODUCT_LABEL: Record<string, string> = {
@@ -599,15 +598,6 @@ export async function POST(request: Request) {
     await sendCustomerAckEmail(submission);
   } catch (ackErr) {
     console.error("[api/quote] customer ack email failed:", ackErr);
-  }
-
-  /* 담당 제품 작업자 알림 (팝업북 → 박형미) — 고객 신원 없이 제품·수량·납기만. 실패해도 접수에는 영향 없음.
-     DB 저장이 실패한 위 대체 경로에서는 보내지 않는다(문의가 포털·관리자 화면에 아직 없다). */
-  try {
-    const { failed } = await notifyInquiryWorkers(submission);
-    if (failed.length) console.error("[api/quote] worker inquiry alert failed:", failed.join(", "));
-  } catch (workerErr) {
-    console.error("[api/quote] worker inquiry alert failed:", workerErr);
   }
 
   return NextResponse.json(submission, { status: 201 });

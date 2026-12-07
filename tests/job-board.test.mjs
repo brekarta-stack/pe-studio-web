@@ -25,8 +25,9 @@ import {
   parseWon,
   validatePosting,
   workerEmail,
-  inquiryAlertArtistIds,
-  inquiryAlertFields,
+  postingAlertArtistIds,
+  postingAlertNames,
+  postingRecipients,
   rosterWorkerByEmail,
   safeArtistNext,
   packCalendarRef,
@@ -34,7 +35,7 @@ import {
   LOGIN_LINK_MAX_PER_DAY,
   LOGIN_LINK_MAX_PER_WINDOW,
 } from "../src/lib/job-board-types.ts";
-import { dueAlertMail, inquiryAlertMail, loginLinkMail, newJobMail } from "../src/lib/job-mail-content.ts";
+import { dueAlertMail, loginLinkMail, newJobMail } from "../src/lib/job-mail-content.ts";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
@@ -277,49 +278,56 @@ test("작업비는 부가세 방식: 포함가 = 공급가 + 10%(원 미만 절�
   assert.match(mail.text, /작업비: 1,650,000원 \(부가세 포함/);
 });
 
-/* ── 담당 제품 문의 알림 (팝업북 → 박형미, 2026-12-07) ─────────── */
+/* ── 팝업북 공고는 박형미에게만 메일 (2026-12-07 운영자 결정) ──── */
 
-test("문의 알림 담당: 팝업북은 박형미(dinonabi@naver.com), 다른 제품은 아무도 없다", () => {
-  assert.deepEqual([...inquiryAlertArtistIds("popup")], ["artist-03"]);
+test("공고 메일 담당: 팝업북은 박형미(dinonabi@naver.com)만, 다른 제품은 담당 없음(=전원)", () => {
+  assert.deepEqual([...postingAlertArtistIds("popup")], ["artist-03"]);
   assert.equal(workerEmail("artist-03", "other@gmail.com"), "dinonabi@naver.com");
   for (const p of ["papercraft", "action", "foamboard", "unsure", "education", "", null, undefined]) {
-    assert.deepEqual([...inquiryAlertArtistIds(p)], [], String(p));
+    assert.deepEqual([...postingAlertArtistIds(p)], [], String(p));
   }
 });
 
-test("문의 알림 메일: 제품·수량·납기와 포털 공고 링크만, 이름 인사", () => {
-  const m = inquiryAlertMail(
-    { product: "팝업북", quantity: "300", deliveryDate: "2026-12-30", workerName: "박형미" },
-    "https://www.papercraft.kr/artist/jobs",
-  );
-  assert.match(m.subject, /팝업북 문의/);
-  for (const body of [m.text, m.html]) {
-    assert.match(body, /박형미 님/);
-    assert.match(body, /300/);
-    assert.match(body, /2026-12-30/);
-    assert.match(body, /\/artist\/jobs/);
-  }
-});
-
-test("문의 알림: 고객 신원이 메일로 갈 길이 없다 (함수가 받는 값·호출부)", () => {
-  const src = read("src/lib/job-board.ts");
-  const fn = src.slice(src.indexOf("export async function notifyInquiryWorkers"), src.indexOf("export interface AlertRunResult"));
-  assert.ok(fn.length > 100, "notifyInquiryWorkers 가 있어야 한다");
-  for (const banned of ["name", "email", "phone", "notes"]) {
-    assert.doesNotMatch(fn, new RegExp(`quote\\.${banned}\\b`), `quote.${banned} 를 쓰면 안 된다`);
-  }
-  const mail = read("src/lib/job-mail-content.ts");
-  const iface = mail.slice(mail.indexOf("export interface InquirySummary"), mail.indexOf("export function inquiryAlertMail"));
-  assert.doesNotMatch(iface, /email|phone|notes|customer/);
-});
-
-test("문의 알림: /api/quote 는 DB 저장이 성공한 뒤에만, 응답 직전에 보낸다", () => {
+test("작업자 메일은 운영자가 금액을 넣고 공고를 올린 뒤에만 — 문의 접수 때는 보내지 않는다", () => {
   const route = read("src/app/api/quote/route.ts");
-  const call = route.indexOf("await notifyInquiryWorkers(submission)");
-  assert.ok(call > 0);
-  assert.equal(route.indexOf("notifyInquiryWorkers(", call + 30), -1, "한 곳에서만 부른다");
-  const fallback = route.indexOf("if (dbErrorText !== null)");
-  assert.ok(fallback > 0 && call > route.indexOf("return NextResponse.json(submission", fallback), "DB 실패 대체 경로 뒤(정상 경로)에 있어야 한다");
+  assert.doesNotMatch(route, /job-board|sendJobMail|notifyNewPosting/, "/api/quote 는 작업자에게 메일을 보내지 않는다");
+  // 새 공고 메일은 saveJobPosting 이 공고를 처음 열었을 때만, 검증(작업비 필수) 뒤에 보낸다
+  const actions = read("src/app/admin/jobs/actions.ts");
+  const validate = actions.indexOf("validatePosting(input");
+  const notify = actions.indexOf("notifyNewPosting(posting)");
+  assert.ok(validate > 0 && notify > validate);
+  assert.match(actions, /if \(newlyOpened && notify\)/);
+  const v = validatePosting({ clientAmount: "", artistFee: "", dueDate: "2099-01-01", memo: "" }, { open: true, todayKst: "2026-12-07" });
+  assert.equal(v.ok, false, "작업비 없이 공고를 올릴 수 없다");
+});
+
+test("postingRecipients: 팝업북은 박형미에게만, 다른 제품은 명단 + 포털 계정 전원(중복 없이)", () => {
+  const accounts = new Map([
+    ["artist-01", "ch850604@gmail.com"],
+    ["artist-03", "dino@gmail.com"],
+    ["artist-02", "Moon@Naver.com"],
+  ]);
+  assert.deepEqual(postingRecipients("popup", accounts), { to: ["dinonabi@naver.com"], missing: [] });
+  const all = postingRecipients("papercraft", accounts);
+  assert.deepEqual(all.missing, []);
+  assert.deepEqual(new Set(all.to), new Set(["ask@papercraft.kr", "finalpaper@naver.com", "dinonabi@naver.com", "moon@naver.com"]));
+  assert.equal(all.to.length, 4);
+  assert.equal(postingRecipients(undefined, new Map()).to.length, 3, "제품을 모르면(담당 없음) 명단 전원");
+});
+
+test("notifyNewPosting: 받는 사람은 postingRecipients 로, 문의를 못 읽으면 보내지 않는다 — 포털 노출은 제품과 무관", () => {
+  const src = read("src/lib/job-board.ts");
+  const fn = src.slice(src.indexOf("export async function notifyNewPosting"), src.indexOf("export interface AlertRunResult"));
+  assert.match(fn, /if \(!quote\) return \{ sent: 0/);
+  assert.match(fn, /postingRecipients\(quote\.product, accounts\)/);
+  const list = src.slice(src.indexOf("function toOpenJobs"), src.indexOf("export async function listOpenJobs"));
+  assert.doesNotMatch(list, /postingAlert|postingRecipients|product/, "포털 목록은 제품으로 거르지 않는다");
+});
+
+test("postingAlertNames: 공고 화면 체크박스에 보일 이름 — 명단 이름 우선", () => {
+  assert.deepEqual(postingAlertNames("popup"), ["박형미"]);
+  assert.deepEqual(postingAlertNames("popup", new Map([["artist-03", "다른이름"]])), ["박형미"]);
+  assert.deepEqual(postingAlertNames("papercraft"), []);
 });
 
 /* ── 로그인: 명단 알림 주소 · 돌아갈 경로 · 발송 상한 ─────────── */
@@ -339,20 +347,6 @@ test("로그인 링크: 토큰에는 계정 이메일, 메일은 입력한 주�
   assert.match(src, /sendJobMail\(email, loginLinkMail/);
   assert.match(src, /direct\.status === "disabled" \|\| direct\.status === "rejected"\)\) return null;/);
   assert.match(src, /nullsFirst: false/);
-});
-
-test("문의 알림 수량·납기: 숫자·날짜만 그대로, 고객이 적은 다른 글은 걸러낸다", () => {
-  assert.deepEqual(inquiryAlertFields({ quantity: "1,200", deliveryDate: "2026-12-30", rushed: false }), {
-    quantity: "1,200개", deliveryDate: "2026-12-30",
-  });
-  assert.deepEqual(inquiryAlertFields({ quantity: "300개", deliveryDate: "", rushed: true }), {
-    quantity: "300개", deliveryDate: "최대한 빠르게",
-  });
-  assert.deepEqual(inquiryAlertFields({ quantity: "010-1234-5678", deliveryDate: "연락주세요 010-1234-5678", rushed: false }), {
-    quantity: "상담 후 확정", deliveryDate: "상담 후 확정",
-  });
-  assert.equal(inquiryAlertFields({ quantity: "0", deliveryDate: "2026-02-30", rushed: false }).deliveryDate, "상담 후 확정");
-  assert.equal(inquiryAlertFields({ quantity: "0", deliveryDate: "", rushed: false }).quantity, "상담 후 확정");
 });
 
 test("로그인 링크 상한: 15분 5통 + 하루 20통", () => {
