@@ -8,7 +8,7 @@
  * 이 파일은 node --test 가 그대로 불러온다 — 런타임 import 를 두지 않는다.
  */
 
-import { vatOf, type FeeTaxMode } from "./assignment-types.ts";
+import { ASSIGNMENT_STATUS_LABELS, isAssignmentStatus, vatOf, type FeeTaxMode } from "./assignment-types.ts";
 
 /* ── 상태 ───────────────────────────────────────────────────── */
 
@@ -84,6 +84,11 @@ export const ADMIN_WORKER: WorkerEntry = WORKER_ROSTER.find((w) => w.admin)!;
 /** 캘린더 일정을 기록할 계정 — 연결된 구글 계정이 이것과 다르면 관리자 화면에 경고 */
 export const CALENDAR_ACCOUNT = "ask@papercraft.kr";
 
+/** 작업자 표시 이름 — 명단 이름이 우선, 없으면 artists 표 이름, 그것도 없으면 fallback(기본은 id). 화면·메일·슬랙 공통 */
+export function workerName(artistId: string, names?: ReadonlyMap<string, string>, fallback: string = artistId): string {
+  return WORKER_ROSTER.find((w) => w.artistId === artistId)?.name ?? names?.get(artistId) ?? fallback;
+}
+
 /** 작업자 알림 메일 — 명단이 우선, 없으면 포털 계정 이메일 */
 export function workerEmail(artistId: string, accountEmail?: string | null): string | null {
   const entry = WORKER_ROSTER.find((w) => w.artistId === artistId);
@@ -117,9 +122,7 @@ export function postingAlertArtistIds(product: string | null | undefined): reado
 
 /** 담당 작업자 이름 — 명단 이름이 우선, 없으면 artists 표 이름, 그것도 없으면 id */
 export function postingAlertNames(product: string | null | undefined, names?: ReadonlyMap<string, string>): string[] {
-  return postingAlertArtistIds(product).map(
-    (id) => WORKER_ROSTER.find((w) => w.artistId === id)?.name ?? names?.get(id) ?? id,
-  );
+  return postingAlertArtistIds(product).map((id) => workerName(id, names));
 }
 
 /**
@@ -369,18 +372,18 @@ export function unpackCalendarRef(ref: string): { account: string | null; eventI
 
 export interface JobFeedItem {
   id: string;
-  quoteId: string;
   status: JobStatus;
   product: string;
   quantity: string;
   customer: string;
-  /** 작업비 공급가 / 부가세 포함가 */
-  artistFee: number | null;
+  /** 작업비 부가세 포함가 */
   feeTotal: number | null;
   dueDate: string | null;
+  /** 공고 올린 시각 · 가져간 시각 — 중계가 "새로 올림 / 새로 가져감"을 상태가 아니라 이 시각으로 판단한다 */
   openedAt: string | null;
   claimedByName: string | null;
   claimedAt: string | null;
+  /** 배정 상태 표시 이름(ASSIGNMENT_STATUS_LABELS) */
   assignmentStatus: string | null;
   progress: number | null;
   alert50At: string | null;
@@ -389,7 +392,6 @@ export interface JobFeedItem {
   calendarError: string | null;
   /** 새 공고 메일을 담당자에게만 보내는 제품이면 그 이름(예: "박형미"), 아니면 null(전원) */
   notifyOnly: string | null;
-  adminUrl: string;
 }
 
 export function toFeedItem(
@@ -397,28 +399,25 @@ export function toFeedItem(
   quote: { name?: string | null; product?: string | null; quantity?: string | null; productLabel: string } | null,
   assignment: { status: string; progress: number } | null,
   names: ReadonlyMap<string, string>,
-  siteBase: string,
 ): JobFeedItem {
+  const status = assignment?.status;
   return {
     id: p.id,
-    quoteId: p.quoteId,
     status: p.status,
     product: quote?.productLabel || "제작 의뢰",
     quantity: quote?.quantity ?? "",
     customer: quote?.name ?? "",
-    artistFee: p.artistFee,
     feeTotal: p.artistFee == null ? null : feeBreakdown(p.artistFee).total,
     dueDate: p.dueDate,
     openedAt: p.openedAt,
-    claimedByName: p.claimedBy ? names.get(p.claimedBy) ?? WORKER_ROSTER.find((w) => w.artistId === p.claimedBy)?.name ?? p.claimedBy : null,
+    claimedByName: p.claimedBy ? workerName(p.claimedBy, names) : null,
     claimedAt: p.claimedAt,
-    assignmentStatus: assignment?.status ?? null,
+    assignmentStatus: status ? (isAssignmentStatus(status) ? ASSIGNMENT_STATUS_LABELS[status] : status) : null,
     progress: assignment?.progress ?? null,
     alert50At: p.alert50At,
     alert25At: p.alert25At,
     alert10At: p.alert10At,
     calendarError: p.calendarError,
     notifyOnly: postingAlertNames(quote?.product, names).join(", ") || null,
-    adminUrl: `${siteBase}/admin/jobs`,
   };
 }

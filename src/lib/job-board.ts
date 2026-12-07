@@ -10,7 +10,7 @@
 
 import { supabaseAdmin } from "./supabase-admin";
 import { getAllArtists } from "./artists";
-import { createAssignment, getAssignment, listAssignments, listAssignmentsByQuote, updateAssignment } from "./assignments";
+import { createAssignment, getAssignment, listAssignmentsByQuote, updateAssignment } from "./assignments";
 import { isActiveStage } from "./assignment-types";
 import { toBrief } from "./artist-portal";
 import type { WorkBrief } from "./artist-portal-types";
@@ -31,6 +31,7 @@ import {
   JOB_FEE_TAX_MODE,
   postingRecipients,
   toFeedItem,
+  workerName,
   type JobFeedItem,
   packCalendarRef,
   unpackCalendarRef,
@@ -322,7 +323,7 @@ async function recordCalendar(p: JobPosting, artistId: string, assignmentId: str
   let calendarError: string | null = null;
   try {
     const [names, quote, conn] = await Promise.all([artistNames(), quoteLiveness(p.quoteId), getConnection()]);
-    const worker = names.get(artistId) ?? artistId;
+    const worker = workerName(artistId, names);
     const product = label(PRODUCT_LABELS, quote?.product ?? "") || "제작 의뢰";
     const createdId = await createCalendarEvent({
       summary: `[작업 마감] ${worker} · ${product}${quote?.quantity ? ` ${quote.quantity}` : ""}`,
@@ -616,7 +617,7 @@ export async function processDueAlerts(now = Date.now()): Promise<AlertRunResult
       const isAdminWorker = WORKER_ROSTER.some((w) => w.admin && w.artistId === p.claimedBy);
       const url = isAdminWorker ? `${siteBase()}/admin/works` : `${siteBase()}/artist/works/${p.assignmentId}`;
       const content = dueAlertMail(
-        { ...summaryOf(p, quote), workerName: names.get(p.claimedBy) ?? "작업자" },
+        { ...summaryOf(p, quote), workerName: workerName(p.claimedBy, names, "작업자") },
         plan.send,
         deadlineMs(p.dueDate) - now,
         url,
@@ -639,28 +640,30 @@ export async function processDueAlerts(now = Date.now()): Promise<AlertRunResult
 
 /* ── 슬랙 중계 피드 ───────────────────────────────────────── */
 
-/** 공고 전부의 지금 모습 — 맥의 슬랙 중계(job_slack_relay.py)가 지난 모습과 비교한다 */
+/** 공고 전부의 지금 모습 — 맥의 슬랙 중계(job_slack_relay.py)가 지난 모습과 비교한다. 15분마다 불리므로 필요한 칸만 읽는다 */
 export async function listJobFeed(): Promise<JobFeedItem[]> {
-  const postings = await listPostings();
+  const [postings, names] = await Promise.all([listPostings(), artistNames()]);
   if (postings.length === 0) return [];
-  const [{ data: quotes, error }, names, assignments] = await Promise.all([
+  const assignmentIds = postings.flatMap((p) => (p.assignmentId ? [p.assignmentId] : []));
+  const [quotesRes, assignmentsRes] = await Promise.all([
     supabaseAdmin.from("quotes").select("id, name, product, quantity").in("id", postings.map((p) => p.quoteId)),
-    artistNames(),
-    listAssignments(),
+    assignmentIds.length
+      ? supabaseAdmin.from("assignments").select("id, status, progress").in("id", assignmentIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  if (error) raise(error);
-  const quoteById = new Map((quotes ?? []).map((q) => [q.id as string, q]));
-  const assignmentById = new Map(assignments.map((a) => [a.id, a]));
-  const base = siteBase();
+  if (quotesRes.error) raise(quotesRes.error);
+  if (assignmentsRes.error) raise(assignmentsRes.error);
+  const quoteById = new Map((quotesRes.data ?? []).map((q) => [q.id as string, q]));
+  const assignmentById = new Map(
+    (assignmentsRes.data ?? []).map((a) => [a.id as string, { status: String(a.status), progress: Number(a.progress) || 0 }]),
+  );
   return postings.map((p) => {
     const q = quoteById.get(p.quoteId);
-    const a = p.assignmentId ? assignmentById.get(p.assignmentId) : undefined;
     return toFeedItem(
       p,
-      q ? { ...q, productLabel: label(PRODUCT_LABELS, q.product ?? "") || q.product || "" } : null,
-      a ? { status: a.status, progress: a.progress } : null,
+      q ? { ...q, productLabel: label(PRODUCT_LABELS, q.product ?? "") } : null,
+      (p.assignmentId && assignmentById.get(p.assignmentId)) || null,
       names,
-      base,
     );
   });
 }
