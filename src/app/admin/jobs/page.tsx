@@ -4,7 +4,7 @@ import { listAssignments } from "@/lib/assignments";
 import { isActiveStage, isQuoteStage } from "@/lib/assignment-types";
 import { jobBoardReady, listPostings } from "@/lib/job-board";
 import { connectionHasCalendar, getConnection } from "@/lib/google-drive";
-import { CALENDAR_ACCOUNT } from "@/lib/job-board-types";
+import { CALENDAR_ACCOUNT, postingAlertNames } from "@/lib/job-board-types";
 import { PRODUCT_LABELS, label } from "@/lib/quote-labels";
 import JobBoard, { type JobRow } from "@/components/admin/JobBoard";
 
@@ -66,6 +66,7 @@ export default async function AdminJobsPage() {
         claimedByName: p?.claimedBy ? names.get(p.claimedBy) ?? p.claimedBy : null,
         assignmentStatus: a?.status ?? null,
         assignmentProgress: a?.progress ?? null,
+        notifyOnly: postingAlertNames(q.product, names).join(", ") || null,
       };
     });
 
