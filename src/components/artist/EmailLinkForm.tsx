@@ -9,7 +9,7 @@ import { useState, useTransition } from "react";
 import { requestEmailLoginLink } from "@/app/artist/actions";
 import { LOGIN_LINK_SENT_MESSAGE } from "@/lib/job-board-types";
 
-export default function EmailLinkForm() {
+export default function EmailLinkForm({ next = "/artist" }: { next?: string }) {
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +19,7 @@ export default function EmailLinkForm() {
     e.preventDefault();
     setError(null);
     start(async () => {
-      const res = await requestEmailLoginLink(email);
+      const res = await requestEmailLoginLink(email, next);
       if (res.ok) setDone(true);
       else setError(res.error);
     });

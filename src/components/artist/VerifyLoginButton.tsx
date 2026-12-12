@@ -10,7 +10,7 @@ import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { signInErrorMessage } from "@/lib/artist-account-types";
 
-export default function VerifyLoginButton({ token }: { token: string }) {
+export default function VerifyLoginButton({ token, next = "/artist" }: { token: string; next?: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,7 +25,8 @@ export default function VerifyLoginButton({ token }: { token: string }) {
     }
     if (res?.ok && !res.error) {
       // 전체 새로 고침으로 들어가야 세션을 읽는 껍데기(ArtistShell)가 바로 바뀐다
-      window.location.href = "/artist";
+      // next 는 서버에서 safeArtistNext 로 걸러 넘어온 포털 안 경로다
+      window.location.href = next;
       return;
     }
     setPending(false);

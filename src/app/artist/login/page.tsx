@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { signInErrorMessage } from "@/lib/artist-account-types";
+import { safeArtistNext } from "@/lib/job-board-types";
 import GoogleSignInButton from "@/components/artist/GoogleSignInButton";
 import EmailLinkForm from "@/components/artist/EmailLinkForm";
 
@@ -19,13 +20,16 @@ export const dynamic = "force-dynamic";
 export default async function ArtistLoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; next?: string }>;
 }) {
+  const { error, next: rawNext } = await searchParams;
+  // 메일의 "공고 보기" 등으로 들어왔다가 로그인 화면으로 왔으면, 로그인 뒤 그 화면으로 돌려보낸다
+  const next = safeArtistNext(rawNext);
+
   const session = await getServerSession(authOptions);
-  if (session?.user?.role === "artist") redirect("/artist");
+  if (session?.user?.role === "artist") redirect(next);
   if (session?.user?.role === "admin") redirect("/admin");
 
-  const { error } = await searchParams;
   const message = signInErrorMessage(error);
 
   return (
@@ -52,7 +56,7 @@ export default async function ArtistLoginPage({
           </div>
         )}
 
-        <GoogleSignInButton callbackUrl="/artist" />
+        <GoogleSignInButton callbackUrl={next} />
 
         <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
           <span className="h-px flex-1 bg-slate-100" />
@@ -60,7 +64,7 @@ export default async function ArtistLoginPage({
           <span className="h-px flex-1 bg-slate-100" />
         </div>
 
-        <EmailLinkForm />
+        <EmailLinkForm next={next} />
 
         <div className="mt-6 border-t border-slate-100 pt-5 text-center text-sm text-slate-500">
           아직 계정이 없나요?{" "}

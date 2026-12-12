@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import VerifyLoginButton from "@/components/artist/VerifyLoginButton";
+import { safeArtistNext } from "@/lib/job-board-types";
 
 export const dynamic = "force-dynamic";
 
@@ -8,9 +9,9 @@ export const dynamic = "force-dynamic";
 export default async function VerifyLoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string }>;
+  searchParams: Promise<{ token?: string; next?: string }>;
 }) {
-  const { token } = await searchParams;
+  const { token, next } = await searchParams;
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-md items-center px-4 py-12">
@@ -28,7 +29,7 @@ export default async function VerifyLoginPage({
           <p className="mt-1 text-sm text-slate-500">아래 버튼을 누르면 로그인됩니다.</p>
         </div>
         {token ? (
-          <VerifyLoginButton token={token} />
+          <VerifyLoginButton token={token} next={safeArtistNext(next)} />
         ) : (
           <p className="text-center text-sm text-slate-500">
             링크가 올바르지 않습니다.{" "}
