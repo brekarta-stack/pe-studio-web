@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { cronEnabled } from "@/lib/cron-switch";
 import { weeklySlot, weekStartUtc } from "@/lib/blog-schedule-shared.mjs";
 
 /**
@@ -99,6 +100,9 @@ async function run(request: Request) {
   }
 
   const now = new Date();
+  const probing = !!new URL(request.url).searchParams.get("probe");
+  // cc 「자동화」에서 꺼 두었으면 발행하지 않는다(cron_switches). 점검 모드는 그대로 둔다.
+  if (!probing && !(await cronEnabled("blog-publish"))) return NextResponse.json({ ok: true, skipped: "off" });
 
   // 점검 모드 — 슬롯 가드보다 앞에 둬야 슬롯 전에도 DB 상태를 볼 수 있다
   if (new URL(request.url).searchParams.get("probe")) {
