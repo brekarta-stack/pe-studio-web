@@ -325,7 +325,7 @@ test("postingRecipients: 팝업북은 박형미에게만, 다른 제품은 명�
   assert.deepEqual(postingRecipients("popup", accounts), { to: ["dinonabi@naver.com"], missing: [] });
   const all = postingRecipients("papercraft", accounts);
   assert.deepEqual(all.missing, []);
-  assert.deepEqual(new Set(all.to), new Set(["ask@papercraft.kr", "finalpaper@naver.com", "dinonabi@naver.com", "moon@naver.com"]));
+  assert.deepEqual(new Set(all.to), new Set(["papercraft@stage.ai.kr", "finalpaper@naver.com", "dinonabi@naver.com", "moon@naver.com"]));
   assert.equal(all.to.length, 4);
   assert.equal(postingRecipients(undefined, new Map()).to.length, 3, "제품을 모르면(담당 없음) 명단 전원");
 });
@@ -351,7 +351,7 @@ test("rosterWorkerByEmail: 알림 주소로 작업자를 찾는다 — 대소문
   assert.equal(rosterWorkerByEmail("finalpaper@naver.com")?.artistId, "artist-01");
   assert.equal(rosterWorkerByEmail(" FinalPaper@Naver.com ")?.artistId, "artist-01");
   assert.equal(rosterWorkerByEmail("dinonabi@naver.com")?.artistId, "artist-03");
-  assert.equal(rosterWorkerByEmail("ask@papercraft.kr"), null);
+  assert.equal(rosterWorkerByEmail("papercraft@stage.ai.kr"), null);
   assert.equal(rosterWorkerByEmail("nobody@naver.com"), null);
   assert.equal(rosterWorkerByEmail(""), null);
 });
