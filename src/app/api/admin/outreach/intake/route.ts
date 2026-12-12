@@ -141,7 +141,9 @@ export async function POST(req: Request) {
   const { data: rows, error } = await supabaseAdmin
     .from("quotes")
     .select("id, org_key, created_at, proposal_url, stage, dropped_at")
-    .not("org_key", "is", null);
+    .not("org_key", "is", null)
+    // 인바운드 문의에도 고객 키가 붙는다 — 인바운드 건에 제안서가 병합되지 않게 아웃바운드만 대조한다
+    .eq("source", "outbound");
   if (error) {
     // 원인을 응답에 싣는다 — 로컬에는 DB 자격증명이 없어 이 응답이 유일한 진단 창구다
     const detail = {
