@@ -19,6 +19,7 @@
 import { normalizeOrgKey } from "./lead-activity-types.ts";
 import { isOutreachStage } from "./assignment-types.ts";
 import { clip, LIMITS, safeHttpUrl } from "./outreach.ts";
+import { BATCH_PATTERN } from "./papertoy-leads.ts";
 
 export interface IntakeLead {
   org: string;
@@ -37,6 +38,13 @@ export interface IntakeLead {
   bodyText?: string;
   imagePrompt?: string;
   sourceFile?: string;
+  /** 발굴 신호 요약 — 주간 발굴 엑셀의 「신호 요약」. 있으면 활동 기록이 "제안 초안"이 아니라 "발굴 신호"로 남는다 */
+  signal?: string;
+  /** 신호 출처 기사 주소 */
+  sourceUrl?: string;
+  nextAction?: string;
+  /** 묶음 이름(예: papertoy-weekly:2026-11-30) — 같은 묶음을 다시 보내도 활동 기록이 두 번 쌓이지 않게 */
+  batch?: string;
 }
 
 type StringField =
@@ -50,7 +58,10 @@ type StringField =
   | "proposalUrl"
   | "bodyText"
   | "imagePrompt"
-  | "sourceFile";
+  | "sourceFile"
+  | "signal"
+  | "sourceUrl"
+  | "nextAction";
 
 /**
  * 문자열 필드 — [정식 키, 받아 주는 별칭들, 최대 길이].
@@ -70,10 +81,13 @@ const STRING_FIELDS: readonly [StringField, readonly string[], number][] = [
   ["bodyText", ["bodyText", "body_text"], LIMITS.bodyText],
   ["imagePrompt", ["imagePrompt", "image_prompt"], LIMITS.bodyText],
   ["sourceFile", ["sourceFile", "source_file"], LIMITS.contact],
+  ["signal", ["signal"], LIMITS.body],
+  ["sourceUrl", ["sourceUrl", "source_url"], LIMITS.body],
+  ["nextAction", ["nextAction", "next_action"], LIMITS.note],
 ];
 
 /** 링크 필드 — http(s) 가 아니면 리드는 받고 그 필드만 버린다 (보드가 그대로 <a href> 로 연다) */
-const URL_FIELDS: readonly StringField[] = ["proposalUrl", "contactFormUrl"];
+const URL_FIELDS: readonly StringField[] = ["proposalUrl", "contactFormUrl", "sourceUrl"];
 
 /** 별칭 중 처음으로 값이 있는(undefined·null 아님) 키와 값 */
 function pick(r: Record<string, unknown>, keys: readonly string[]): { key: string; value: unknown } | null {
@@ -149,6 +163,13 @@ export function validateLead(
     lead.createdAt = c;
   }
 
+  if (r.batch !== undefined && r.batch !== null && r.batch !== "") {
+    const b = typeof r.batch === "string" ? r.batch.trim() : "";
+    // 활동 기록을 LIKE 로 찾으므로 모양을 좁힌다 — % _ 가 섞이면 남의 묶음까지 세게 된다
+    if (!BATCH_PATTERN.test(b)) return { ok: false, error: `batch 모양이 올바르지 않습니다: ${String(r.batch)}` };
+    lead.batch = b;
+  }
+
   return { ok: true, lead };
 }
 
@@ -164,7 +185,9 @@ export interface ExistingLead {
 export type IntakeAction =
   | { kind: "create"; orgKey: string; lead: IntakeLead; stage: string }
   | { kind: "merge"; orgKey: string; lead: IntakeLead; existingId: string; updateProposal: boolean }
-  | { kind: "skip"; orgKey: string; lead: IntakeLead; reason: string };
+  | { kind: "skip"; orgKey: string; lead: IntakeLead; reason: string }
+  /** 같은 묶음으로 이미 들어간 기관 — 재전송·재시도. 아무것도 쓰지 않는다 */
+  | { kind: "already"; orgKey: string; lead: IntakeLead; existingId: string };
 
 /** ISO → epoch ms, 없거나 못 읽으면 null */
 function timeOf(iso: string | undefined | null): number | null {
@@ -246,20 +269,58 @@ export function planIntake(leads: IntakeLead[], existing: ExistingLead[]): Intak
   return actions;
 }
 
+/**
+ * 재전송 막기 — 이미 그 묶음의 활동 기록이 있는 리드로 가는 merge 는 already 로 바꾼다.
+ * done: 묶음 이름 → 그 묶음 활동이 있는 리드 id 집합 (실행기가 lead_activities 에서 읽어 온다).
+ * create 는 건드리지 않는다: 그 묶음으로 만든 기관이면 이미 행이 있으니 계획 단계에서 merge 가 된다.
+ * 행만 생기고 활동 기록이 실패한 경우는 실행기가 quotes.outreach.batch 로 찾아 done 에 넣는다.
+ */
+export function applyBatchDedupe(
+  actions: IntakeAction[],
+  done: Map<string, Set<string>>
+): IntakeAction[] {
+  return actions.map((a) => {
+    if (a.kind !== "merge" || !a.lead.batch || !a.existingId) return a;
+    if (!done.get(a.lead.batch)?.has(a.existingId)) return a;
+    return { kind: "already", orgKey: a.orgKey, lead: a.lead, existingId: a.existingId };
+  });
+}
+
 export function summarizeActions(actions: IntakeAction[]): {
   created: number;
   merged: number;
+  already: number;
   skipped: number;
 } {
   let created = 0;
   let merged = 0;
+  let already = 0;
   let skipped = 0;
   for (const a of actions) {
     if (a.kind === "create") created++;
     else if (a.kind === "merge") merged++;
+    else if (a.kind === "already") already++;
     else skipped++;
   }
-  return { created, merged, skipped };
+  return { created, merged, already, skipped };
+}
+
+/** 활동 기록 본문 끝의 묶음 꼬리표 — " [papertoy-weekly:2026-11-30]". 건수 대조는 이 꼬리표로 센다 */
+export function batchTag(batch: string): string {
+  return `[${batch}]`;
+}
+
+function withBatch(body: string, lead: IntakeLead): string {
+  return lead.batch ? `${body} ${batchTag(lead.batch)}` : body;
+}
+
+/** 새 리드를 만들 때의 활동 기록 — "발굴 리드 등록 · slug" (발굴 신호면 신호와 출처까지) */
+export function activityBodyForCreate(lead: IntakeLead): string {
+  const parts = ["발굴 리드 등록"];
+  if (lead.slug) parts.push(lead.slug);
+  if (lead.signal) parts.push(clip(lead.signal, 300));
+  if (lead.sourceUrl) parts.push(lead.sourceUrl);
+  return withBatch(parts.join(" · "), lead);
 }
 
 /** ISO → YYYY-MM-DD (KST 기준). 원문이 이미 날짜만이면 그대로 */
@@ -274,9 +335,15 @@ function dateLabel(iso: string | undefined): string {
 
 /** 합쳐진 초안을 활동 기록 한 줄로 — "제안 초안 2026-06-16 · binggrae · https://…" */
 export function activityBodyForDraft(lead: IntakeLead): string {
+  // 주간 발굴의 갱신 신호는 제안서가 아니다 — "제안 초안"으로 적으면 보낸 적 없는 제안이 있는 것처럼 읽힌다
+  if (lead.signal) {
+    const parts = [`발굴 신호 ${dateLabel(lead.createdAt)}`, clip(lead.signal, 300)];
+    if (lead.sourceUrl) parts.push(lead.sourceUrl);
+    return withBatch(parts.join(" · "), lead);
+  }
   const parts = [`제안 초안 ${dateLabel(lead.createdAt)}`];
   if (lead.slug) parts.push(lead.slug);
   if (lead.proposalUrl) parts.push(lead.proposalUrl);
   else if (lead.subject) parts.push(lead.subject);
-  return parts.join(" · ");
+  return withBatch(parts.join(" · "), lead);
 }
