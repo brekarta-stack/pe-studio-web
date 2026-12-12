@@ -126,6 +126,19 @@ test("서로 다른 기관명을 적은 건은 메일이 같아도 묶지 않는
   assert.deepEqual(r.get("C"), ["A"]);
 });
 
+test("기관명 없는 새 건은 도메인만 같은 기관보다 메일 주소가 같은 기관에 붙는다(순서 무관)", () => {
+  const rows = [
+    { id: "B", org: "서울시립과학관", email: "kim@agency.co.kr" },
+    { id: "A", org: "국립중앙과학관", email: "pm@agency.co.kr" },
+    { id: "C", email: "pm@agency.co.kr" },
+  ];
+  for (const order of [rows, [rows[1], rows[0], rows[2]]]) {
+    const r = groupRelatedQuotes(order);
+    assert.deepEqual(r.get("C"), ["A"]);
+    assert.equal(r.get("B")?.includes("C") ?? false, false);
+  }
+});
+
 test("같은 기관명을 다르게 적은 건은 그대로 묶인다", () => {
   const r = groupRelatedQuotes([
     { id: "A", org: "(재)국립생태원", email: "a@gmail.com" },

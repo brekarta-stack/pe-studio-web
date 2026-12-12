@@ -125,10 +125,12 @@ export function groupRelatedQuotes(quotes: readonly RelatableQuote[]): Map<strin
     const explicitOrg = (q.org ?? "").trim() ? normalizeOrgKey(q.org ?? "") : "";
     if (explicitOrg) orgOf.set(find(q.id), explicitOrg);
     const domain = emailDomain(q.email ?? "");
+    // 메일 주소가 맨 앞 — 정확히 같은 주소의 묶음에 먼저 붙어야, 도메인만 같은 다른 기관
+    // (대행사가 여러 기관 일을 맡긴 경우)이 입력 순서에 따라 먼저 잡아가지 않는다.
     const tokens = [
+      mailToken(q.email ?? ""),
       effectiveCustomerKey(q),
       isOrgDomain(domain) ? `@${domain}` : "",
-      mailToken(q.email ?? ""),
     ];
     for (const t of tokens) {
       if (!t) continue;

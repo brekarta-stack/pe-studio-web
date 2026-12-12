@@ -391,15 +391,20 @@ export async function backfillCustomerKeys(): Promise<BackfillResult> {
     }
 
     let updated = 0;
+    // id 목록이 주소(URL)에 실리므로 한 요청에 너무 많이 싣지 않는다
+    const CHUNK = 200;
     for (const [key, ids] of idsByKey) {
-      // 사이에 다른 경로가 키를 채웠으면 덮어쓰지 않는다
-      const { error: upErr } = await supabaseAdmin
-        .from("quotes")
-        .update({ org_key: key })
-        .in("id", ids)
-        .is("org_key", null);
-      if (upErr) throw upErr;
-      updated += ids.length;
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const chunk = ids.slice(i, i + CHUNK);
+        // 사이에 다른 경로가 키를 채웠으면 덮어쓰지 않는다
+        const { error: upErr } = await supabaseAdmin
+          .from("quotes")
+          .update({ org_key: key })
+          .in("id", chunk)
+          .is("org_key", null);
+        if (upErr) throw upErr;
+        updated += chunk.length;
+      }
     }
 
     revalidateSales();
