@@ -9,7 +9,7 @@
 
 import { DONE_STAGES, OUTREACH_STAGES, STAGE_LABELS, type QuoteStage } from "./assignment-types.ts";
 import type { QuoteSubmission } from "./quote-types.ts";
-import { addDaysKey, diffDaysKey, kstDateKey, kstDateOf } from "./kst.ts";
+import { addDaysKey, diffDaysKey, kstDateKey, kstDateOf, kstShortDate } from "./kst.ts";
 
 export { kstDateKey, kstMonthKey } from "./kst.ts";
 
@@ -75,12 +75,7 @@ export function fmtDateKo(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    year: "2-digit",
-    month: "2-digit",
-    day: "2-digit",
-  });
+  return kstShortDate(d);
 }
 
 /* ── 입력 길이 제한 ────────────────────────────────────────────
