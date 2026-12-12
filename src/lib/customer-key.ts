@@ -119,29 +119,30 @@ export function groupRelatedQuotes(quotes: readonly RelatableQuote[]): Map<strin
     orgOf.set(rb, oa || ob);
   };
 
-  const tokenOwners = new Map<string, string[]>();
   for (const q of quotes) {
     if (!parent.has(q.id)) parent.set(q.id, q.id);
     const explicitOrg = (q.org ?? "").trim() ? normalizeOrgKey(q.org ?? "") : "";
     if (explicitOrg) orgOf.set(find(q.id), explicitOrg);
-    const domain = emailDomain(q.email ?? "");
-    // 메일 주소가 맨 앞 — 정확히 같은 주소의 묶음에 먼저 붙어야, 도메인만 같은 다른 기관
-    // (대행사가 여러 기관 일을 맡긴 경우)이 입력 순서에 따라 먼저 잡아가지 않는다.
-    const tokens = [
-      mailToken(q.email ?? ""),
-      effectiveCustomerKey(q),
-      isOrgDomain(domain) ? `@${domain}` : "",
-    ];
-    for (const t of tokens) {
-      if (!t) continue;
-      const owners = tokenOwners.get(t);
-      if (owners) {
-        for (const o of owners) union(q.id, o);
-        owners.push(q.id);
-      } else {
-        tokenOwners.set(t, [q.id]);
-      }
+  }
+
+  const tokenOwners = new Map<string, string[]>();
+  const link = (id: string, t: string) => {
+    if (!t) return;
+    const owners = tokenOwners.get(t);
+    if (owners) {
+      for (const o of owners) union(id, o);
+      owners.push(id);
+    } else {
+      tokenOwners.set(t, [id]);
     }
+  };
+  // 메일 주소를 전체에서 먼저 잇는다 — 정확히 같은 주소의 묶음이 먼저 서야, 도메인만 같은 다른 기관
+  // (대행사가 여러 기관 일을 맡긴 경우)이 입력 순서에 따라 기관명 없는 건을 먼저 잡아가지 않는다.
+  for (const q of quotes) link(q.id, mailToken(q.email ?? ""));
+  for (const q of quotes) {
+    const domain = emailDomain(q.email ?? "");
+    link(q.id, effectiveCustomerKey(q));
+    link(q.id, isOrgDomain(domain) ? `@${domain}` : "");
   }
 
   const members = new Map<string, string[]>();

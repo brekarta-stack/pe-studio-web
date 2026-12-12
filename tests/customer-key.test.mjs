@@ -132,7 +132,8 @@ test("기관명 없는 새 건은 도메인만 같은 기관보다 메일 주소
     { id: "A", org: "국립중앙과학관", email: "pm@agency.co.kr" },
     { id: "C", email: "pm@agency.co.kr" },
   ];
-  for (const order of [rows, [rows[1], rows[0], rows[2]]]) {
+  const [b, a, c] = rows;
+  for (const order of [[b, a, c], [a, b, c], [c, b, a], [c, a, b], [b, c, a], [a, c, b]]) {
     const r = groupRelatedQuotes(order);
     assert.deepEqual(r.get("C"), ["A"]);
     assert.equal(r.get("B")?.includes("C") ?? false, false);
