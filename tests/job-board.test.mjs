@@ -46,7 +46,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 test("명단: 운영자가 준 세 사람과 메일 주소, 관리자 가져가기는 오세기", () => {
   const byName = Object.fromEntries(WORKER_ROSTER.map((w) => [w.name, w.email]));
   assert.deepEqual(byName, {
-    오세기: "ask@papercraft.kr",
+    오세기: "papercraft@stage.ai.kr",
     김철호: "finalpaper@naver.com",
     박형미: "dinonabi@naver.com",
   });
@@ -280,6 +280,19 @@ test("작업비는 부가세 방식: 포함가 = 공급가 + 10%(원 미만 절�
   assert.match(mail.text, /작업비: 1,650,000원 \(부가세 포함/);
 });
 
+/* ── 운영자 계정 (2026-12-07 ask@papercraft.kr → papercraft@stage.ai.kr) ── */
+
+test("운영자 계정: 캘린더·관리자 알림은 새 계정, 고객용 대표 주소는 그대로", async () => {
+  const { OPERATOR_ACCOUNT, CALENDAR_ACCOUNT } = await import("../src/lib/job-board-types.ts");
+  assert.equal(OPERATOR_ACCOUNT, "papercraft@stage.ai.kr");
+  assert.equal(CALENDAR_ACCOUNT, OPERATOR_ACCOUNT);
+  assert.equal(ADMIN_WORKER.email, OPERATOR_ACCOUNT);
+  // 캘린더 권한 안내 문구가 옛 계정을 가리키지 않는다
+  assert.doesNotMatch(read("src/lib/google-drive.ts"), /ask@papercraft\.kr 로 다시 연결/);
+  // 고객에게 보이는 대표 주소는 별칭으로 남기는 동안 바꾸지 않는다
+  assert.match(read("src/lib/site.ts"), /email: "ask@papercraft\.kr"/);
+});
+
 /* ── 팝업북 공고는 박형미에게만 메일 (2026-12-07 운영자 결정) ──── */
 
 test("공고 메일 담당: 팝업북은 박형미(dinonabi@naver.com)만, 다른 제품은 담당 없음(=전원)", () => {
@@ -312,7 +325,7 @@ test("postingRecipients: 팝업북은 박형미에게만, 다른 제품은 명�
   assert.deepEqual(postingRecipients("popup", accounts), { to: ["dinonabi@naver.com"], missing: [] });
   const all = postingRecipients("papercraft", accounts);
   assert.deepEqual(all.missing, []);
-  assert.deepEqual(new Set(all.to), new Set(["ask@papercraft.kr", "finalpaper@naver.com", "dinonabi@naver.com", "moon@naver.com"]));
+  assert.deepEqual(new Set(all.to), new Set(["papercraft@stage.ai.kr", "finalpaper@naver.com", "dinonabi@naver.com", "moon@naver.com"]));
   assert.equal(all.to.length, 4);
   assert.equal(postingRecipients(undefined, new Map()).to.length, 3, "제품을 모르면(담당 없음) 명단 전원");
 });
@@ -338,7 +351,7 @@ test("rosterWorkerByEmail: 알림 주소로 작업자를 찾는다 — 대소문
   assert.equal(rosterWorkerByEmail("finalpaper@naver.com")?.artistId, "artist-01");
   assert.equal(rosterWorkerByEmail(" FinalPaper@Naver.com ")?.artistId, "artist-01");
   assert.equal(rosterWorkerByEmail("dinonabi@naver.com")?.artistId, "artist-03");
-  assert.equal(rosterWorkerByEmail("ask@papercraft.kr"), null);
+  assert.equal(rosterWorkerByEmail("papercraft@stage.ai.kr"), null);
   assert.equal(rosterWorkerByEmail("nobody@naver.com"), null);
   assert.equal(rosterWorkerByEmail(""), null);
 });

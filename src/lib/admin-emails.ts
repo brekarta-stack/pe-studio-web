@@ -1,7 +1,7 @@
 /**
  * 관리자 계정 목록 — ADMIN_EMAIL 을 쉼표로 나눠 여러 계정을 받는다.
  *
- *     ADMIN_EMAIL="brekarta@gmail.com,ask@papercraft.kr"
+ *     ADMIN_EMAIL="brekarta@gmail.com,papercraft@stage.ai.kr"
  *
  * 한 개만 적힌 옛 값도 그대로 동작한다. auth.ts(로그인 판정)와 proxy.ts(옛 토큰 폴백)가
  * 같은 규칙을 써야 해서 여기 모았다 — 한쪽만 목록을 알면 로그인은 되는데 화면이 튕긴다.
