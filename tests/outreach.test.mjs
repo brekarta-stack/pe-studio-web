@@ -27,8 +27,12 @@ import {
   fmtDateKo,
 } from "../src/lib/outreach.ts";
 
-// 로컬 시각 2026-10-13 23:30 — 자정 직전에도 "오늘"이 오늘이어야 한다
-const TODAY = new Date(2026, 9, 13, 23, 30);
+// 한국 시각 2026-10-13 23:30 — 자정 직전에도 "오늘"이 오늘이어야 한다.
+// 헬퍼는 한국 달력(kst.ts)으로 계산하므로 기준 시각도 +09:00 으로 못 박는다.
+// new Date(y, m, d, …) 는 테스트를 돌리는 기계의 시간대를 따라서, UTC 인 CI 에서는
+// 이 시각이 한국 날짜로 하루 뒤(10-14 08:30)가 되어 테스트가 깨졌다.
+const kst = (s) => new Date(`${s}+09:00`);
+const TODAY = kst("2026-10-13T23:30:00");
 
 test("dueState — 날짜 경계", () => {
   assert.equal(dueState(null, TODAY), "none");
@@ -46,25 +50,25 @@ test("dueState — 타임스탬프가 와도 날짜 부분만 본다", () => {
 });
 
 test("dueState — 자정 직후에도 같은 날짜는 today", () => {
-  const earlyMorning = new Date(2026, 9, 13, 0, 1);
+  const earlyMorning = kst("2026-10-13T00:01:00");
   assert.equal(dueState("2026-10-13", earlyMorning), "today");
   assert.equal(dueState("2026-10-12", earlyMorning), "overdue");
 });
 
 test("defaultFollowupDate — 기본 7일, 월·연 넘김", () => {
-  assert.equal(defaultFollowupDate(new Date(2026, 9, 13, 23, 59)), "2026-10-20");
-  assert.equal(defaultFollowupDate(new Date(2026, 9, 28, 9, 0)), "2026-11-04");
-  assert.equal(defaultFollowupDate(new Date(2026, 11, 30, 9, 0), 3), "2027-01-02");
-  assert.equal(defaultFollowupDate(new Date(2026, 9, 13), 0), "2026-10-13");
+  assert.equal(defaultFollowupDate(kst("2026-10-13T23:59:00")), "2026-10-20");
+  assert.equal(defaultFollowupDate(kst("2026-10-28T09:00:00")), "2026-11-04");
+  assert.equal(defaultFollowupDate(kst("2026-12-30T09:00:00"), 3), "2027-01-02");
+  assert.equal(defaultFollowupDate(kst("2026-10-13T00:00:00"), 0), "2026-10-13");
 });
 
-test("defaultFollowupDate — ISO 문자열은 로컬 날짜로 해석", () => {
-  const iso = new Date(2026, 9, 13, 8, 0).toISOString();
+test("defaultFollowupDate — ISO 문자열은 한국 날짜로 해석", () => {
+  const iso = kst("2026-10-13T08:00:00").toISOString();
   assert.equal(defaultFollowupDate(iso), "2026-10-20");
 });
 
 test("localDate — 0 채움", () => {
-  assert.equal(localDate(new Date(2026, 0, 5)), "2026-01-05");
+  assert.equal(localDate(kst("2026-01-05T00:00:00")), "2026-01-05");
 });
 
 test("sortOutreach — 지연(오래된 순) → 오늘 → 예정(가까운 순) → 미지정(최근 등록 순)", () => {
