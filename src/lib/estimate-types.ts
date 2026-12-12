@@ -12,6 +12,8 @@
  * 시트의 수식(금액 = 수량 × 단가, 부가세 = 원 미만 절사)도 이 계산과 같은 규칙이다.
  */
 
+import { kstShortDate } from "./kst.ts";
+
 /* ── 구분(카테고리) ─────────────────────────────────────────── */
 
 export const ESTIMATE_CATEGORIES = ["papertoy", "woodrock"] as const;
@@ -371,14 +373,9 @@ export function formatKoreanDate(iso: string): string {
 export function formatKstDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("ko-KR", {
-    timeZone: "Asia/Seoul",
-    year: "2-digit",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  // 날짜는 ICU 판과 무관하게 직접 잇는다(kstShortDate 참고). 시각 "오후 03:04" 는 판마다 같다.
+  const time = d.toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit" });
+  return `${kstShortDate(d)} ${time}`;
 }
 
 /* ── 문서 번호·파일 이름 ────────────────────────────────────── */
