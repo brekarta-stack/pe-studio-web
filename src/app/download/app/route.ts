@@ -47,13 +47,14 @@ function redirect(target: string): Response {
   });
 }
 
+/** DOWNLOAD.url 은 프로세스가 뜰 때 정해지는 값이라 판정도 한 번이면 된다. */
+const TARGET = resolveDownloadTarget(DOWNLOAD.url, SITE_URL);
+
 export async function GET(): Promise<Response> {
-  const target = resolveDownloadTarget(DOWNLOAD.url, SITE_URL);
-  return target ? redirect(target) : unavailable(true);
+  return TARGET ? redirect(TARGET) : unavailable(true);
 }
 
 /** 링크 검사기·네이버 URL 검사가 HEAD 로 찔러 본다. GET 과 같은 판정을 돌려준다. */
 export async function HEAD(): Promise<Response> {
-  const target = resolveDownloadTarget(DOWNLOAD.url, SITE_URL);
-  return target ? redirect(target) : unavailable(false);
+  return TARGET ? redirect(TARGET) : unavailable(false);
 }
