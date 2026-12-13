@@ -38,6 +38,9 @@ test("아이폰 사진(.heic)을 받는다 — 예전에는 '허용되지 않는
   const heic = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]);
   assert.equal(magicOk(".heic", heic), true);
   assert.equal(magicOk(".heic", new Uint8Array(12)), false, "ftyp 가 없으면 거절");
+  // 'ftyp' + 'isom' — 확장자만 .heic 로 바꾼 MP4 동영상
+  const mp4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  assert.equal(magicOk(".heic", mp4), false, "MP4 는 사진이 아니다");
 });
 
 test("로고 원본(.ai)·인쇄용 PDF 가 용량으로 막히지 않는다", () => {

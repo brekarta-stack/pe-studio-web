@@ -134,3 +134,7 @@ test("상한 값은 폼과 서버가 한 곳에서 나온다", () => {
   assert.equal(QUOTE_LIMITS.colorRequest, 4000);
   assert.ok(QUOTE_LIMITS.phone >= 60, "연락처를 두 개 적어도 들어가야 한다");
 });
+
+test("디자인 줄 첨부 실패 사유가 그 줄에 보인다", () => {
+  assert.ok(form.includes("designUploadErr?.id === d.id"), "실패 사유를 화면에 그려야 한다");
+});

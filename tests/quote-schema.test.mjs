@@ -391,3 +391,8 @@ test("최상위 도메인 오타(.c0m)는 거르고, 국제화 도메인은 받�
   assert.equal(isEmailLike("name@example.c0m"), false);
   assert.equal(isEmailLike("name@example.xn--3e0b707e"), true);
 });
+
+test("전각 ＠ 로 적힌 두 번째 주소도 센다 — 하나로 정해지지 않으면 고르지 않는다", () => {
+  assert.equal(isEmailLike(normalizeEmail("a＠x.com <b@y.com>")), false);
+  assert.equal(normalizeEmail("홍길동 <a＠x.com>"), "a@x.com");
+});

@@ -147,6 +147,7 @@ export function normalizeEmail(raw: unknown): string {
     .replace(LONE_SURROGATE, "")
     .replace(ZERO_WIDTH_ALL, "")
     .replace(/\u00A0/g, " ")
+    .replace(/＠/g, "@")            // 전각 ＠ — 주소가 몇 개인지 세기 전에 바꾼다
     .trim();
 
   /* "이름 <메일>" 형태는 꺾쇠 안쪽만. 주소가 하나로 정해질 때만 — 연락처 여러 개를

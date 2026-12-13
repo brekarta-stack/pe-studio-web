@@ -484,7 +484,7 @@ export default function QuoteForm() {
   const [step1Mode, setStep1Mode] = useState<"product" | "usage">("product");
   /** 첨부파일 업로드 진행/오류 상태 (참고자료 file / 로고 logo) */
   const [uploading, setUploading] = useState({ file: false, logo: false });
-  const [uploadErr, setUploadErr] = useState({ file: "", logo: "" });
+  const [uploadErr, setUploadErr] = useState({ logo: "" });
   /** 연락처 단계 미입력 항목 하이라이트 (제출 시도 후에만) */
   const [contactTouched, setContactTouched] = useState(false);
   /** 제출 실패 사유 — 화면에 남긴다. alert 은 인앱 브라우저(카카오·네이버)에서 삼켜지곤 한다 */
@@ -709,21 +709,20 @@ export default function QuoteForm() {
 
   /** 라인별 참고 자료 업로드 — 업로드 중인 라인 id 를 들고 있어야 그 줄에만 표시된다 */
   const [designUploading, setDesignUploading] = useState<string | null>(null);
+  /** 라인별 업로드 실패 사유 — 그 줄 아래에 보여 준다(예전에는 어디에도 표시되지 않았다) */
+  const [designUploadErr, setDesignUploadErr] = useState<{ id: string; message: string } | null>(null);
 
   const handleDesignFilePick = async (id: string, e: ChangeEvent<HTMLInputElement>) => {
     const picked = e.target.files?.[0];
     e.target.value = "";
     if (!picked) return;
     setDesignUploading(id);
-    setUploadErr((prev) => ({ ...prev, file: "" }));
+    setDesignUploadErr(null);
     try {
       const uploaded = await uploadOne(picked);
       patchDesign(id, { file: uploaded });
     } catch (err) {
-      setUploadErr((prev) => ({
-        ...prev,
-        file: err instanceof Error ? err.message : "업로드에 실패했습니다.",
-      }));
+      setDesignUploadErr({ id, message: err instanceof Error ? err.message : "업로드에 실패했습니다." });
     } finally {
       setDesignUploading(null);
     }
@@ -1669,6 +1668,11 @@ export default function QuoteForm() {
                                     onChange={(e) => handleDesignFilePick(d.id, e)}
                                   />
                                 </label>
+                              )}
+                              {designUploadErr?.id === d.id && (
+                                <p className="text-xs text-rose-600 mt-1.5" style={{ wordBreak: "keep-all" }}>
+                                  ⚠ {designUploadErr.message}
+                                </p>
                               )}
                             </div>
                           </li>

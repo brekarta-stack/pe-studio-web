@@ -20,6 +20,9 @@
  */
 export const UPLOAD_MAX_BYTES = 4 * 1024 * 1024; // 4 MB
 
+/** HEIC·HEIF 의 ftyp 주 브랜드 (ISO/IEC 23008-12) */
+const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
+
 /** 확장자 → 저장 시 강제할 content-type. file.type 은 믿지 않는다 */
 export const UPLOAD_EXT_MIME: Record<string, string> = {
   ".jpg":  "image/jpeg",
@@ -66,8 +69,10 @@ export function magicOk(ext: string, h: Uint8Array): boolean {
       return h[0] === 0x52 && h[1] === 0x49 && h[2] === 0x46 && h[3] === 0x46; // RIFF
     case ".heic":
     case ".heif":
-      // ISO-BMFF: 4바이트 박스 길이 뒤에 'ftyp'
-      return h[4] === 0x66 && h[5] === 0x74 && h[6] === 0x79 && h[7] === 0x70;
+      // ISO-BMFF: 4바이트 박스 길이 뒤에 'ftyp', 이어서 주 브랜드. 'ftyp' 은 MP4 도 같으므로
+      // 브랜드까지 본다 — 확장자만 바꾼 동영상이 사진으로 저장되지 않게.
+      if (!(h[4] === 0x66 && h[5] === 0x74 && h[6] === 0x79 && h[7] === 0x70)) return false;
+      return HEIF_BRANDS.has(String.fromCharCode(h[8], h[9], h[10], h[11]));
     case ".pdf":
       return h[0] === 0x25 && h[1] === 0x50 && h[2] === 0x44 && h[3] === 0x46; // %PDF
     case ".zip":
