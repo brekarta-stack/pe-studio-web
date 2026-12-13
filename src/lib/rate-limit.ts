@@ -42,7 +42,6 @@ export interface RateLimiterOptions {
 
 /** allow 가 잡아 준 접수 자리. 실패하면 이걸로 돌려준다 */
 export interface RateSlot {
-  ip: string;
   /** 자리를 잡은 창 — 그 사이 창이 바뀌었으면 새 창의 건수를 줄이면 안 된다 */
   window: RateWindow;
 }
@@ -82,7 +81,7 @@ export function createRateLimiter(opts: RateLimiterOptions): RateLimiter {
       w.total++;
       if (w.total > totalLimit || w.accepted >= acceptLimit) return null;
       w.accepted++;
-      return { ip, window: w };
+      return { window: w };
     },
     release(slot) {
       // 창이 바뀌었으면 옛 창 객체는 맵에서 빠져 있다 — 줄여도 새 창에는 영향이 없다
