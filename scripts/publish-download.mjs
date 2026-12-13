@@ -30,6 +30,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
+import { spawnSync } from "node:child_process";
 
 const BUCKET = "papercraft-downloads";
 
@@ -151,6 +152,15 @@ async function s3(method, body = Buffer.alloc(0)) {
 console.log(`· 파일   ${zipPath} (${(size / 1e6).toFixed(1)} MB)`);
 console.log(`· 대상   r2://${BUCKET}/${key}`);
 
+// 0. 올릴 파일이 정말 zip 인지 먼저 본다 (zip 무결성 검사: unzip -t)
+const buf = readFileSync(zipPath);
+const sha256 = createHash("sha256").update(buf).digest("hex");
+const md5 = createHash("md5").update(buf).digest("hex");
+const zipTest = spawnSync("unzip", ["-tq", zipPath], { encoding: "utf8" });
+if (zipTest.error) die(`unzip 을 실행하지 못했습니다: ${zipTest.error.message}`);
+if (zipTest.status !== 0) die(`zip 이 손상됐거나 zip 이 아닙니다:\n${zipTest.stdout}${zipTest.stderr}`);
+console.log("✓ zip 무결성");
+
 // 1. 버킷 확보 (이미 있으면 그대로 쓴다)
 const created = await cf(`/r2/buckets`, {
   method: "POST",
@@ -160,25 +170,30 @@ if (created.ok) console.log("✓ 버킷 생성");
 else if (JSON.stringify(created.body).includes("already exists")) console.log("· 버킷 이미 있음");
 else die(`버킷 생성 실패 (${created.status}): ${JSON.stringify(created.body)}`);
 
-// 2. 같은 주소에 이미 파일이 있으면 멈춘다 — 배포 중인 파일을 검증 전에 갈아 끼우면
-//    잘못 고른 파일이 바로 사용자에게 나가고 되돌릴 수 없다. 교체는 --replace 로만.
+// 2. 같은 주소에 이미 파일이 있으면 —
+//    · 올리려는 파일과 같으면(ETag = MD5) 업로드는 건너뛰고 검증만 다시 한다(중단 뒤 재개).
+//    · 다르면 멈춘다. 배포 중인 파일을 검증 전에 갈아 끼우면 되돌릴 수 없다. 교체는 --replace 로만.
+let upload = true;
 if (!REPLACE) {
   const existing = await s3("HEAD");
   if (existing.ok) {
-    die(`r2://${BUCKET}/${key} 에 이미 파일이 있습니다. 새 버전 번호를 쓰거나, 정말 교체하려면 --replace 를 붙이세요.`);
-  }
-  if (existing.status !== 404) {
+    if (existing.headers.get("etag")?.replaceAll('"', "") !== md5) {
+      die(`r2://${BUCKET}/${key} 에 다른 파일이 있습니다. 새 버전 번호를 쓰거나, 정말 교체하려면 --replace 를 붙이세요.`);
+    }
+    upload = false;
+    console.log("· 같은 파일이 이미 올라가 있음 — 검증만 다시 합니다");
+  } else if (existing.status !== 404) {
     die(`기존 파일 여부를 확인하지 못했습니다 (HTTP ${existing.status}) — 덮어쓸 수 있어 멈춥니다.`);
   }
 }
 
-// 3. 업로드
-const buf = readFileSync(zipPath);
-const put = await s3("PUT", buf);
-if (!put.ok) die(`업로드 실패 (${put.status}): ${await put.text()}`);
-console.log("✓ 업로드");
+if (upload) {
+  const put = await s3("PUT", buf);
+  if (!put.ok) die(`업로드 실패 (${put.status}): ${await put.text()}`);
+  console.log("✓ 업로드");
+}
 
-// 4. 공개 주소 — 사용자 도메인이 있으면 그것, 없으면 r2.dev(시험용)
+// 3. 공개 주소 — 사용자 도메인이 있으면 그것, 없으면 r2.dev(시험용)
 let base = R2_PUBLIC_BASE;
 if (!base) {
   const pub = await cf(`/r2/buckets/${BUCKET}/domains/managed`, {
@@ -194,21 +209,24 @@ if (!base) {
 const url = `${base}/${encodedKey}`;
 console.log(`✓ 공개   ${url}`);
 
-// 5. 익명 다운로드 검증 — 자격증명 없이 실제로 받아지는지.
+// 4. 익명 다운로드 검증 — 자격증명 없이 실제로 받아지는지.
 //    8월 사고(로그인 상태에선 보이는데 익명은 404)가 정확히 이 검증의 부재였다.
 //    공개 설정 전파에 시간이 걸려 몇 번 재시도한다.
+// 파일 전체를 받아 해시를 대조한다 — 앞부분만 보면 캐시에 남은 이전 파일(같은 크기)을 못 가른다.
+// R2 전송량은 무료라 126MB 를 한 번 받는 비용은 없다. 캐시를 피하려고 쿼리를 붙인다.
 let verified = false;
 for (let i = 0; i < 6; i += 1) {
   await new Promise((r) => setTimeout(r, i === 0 ? 0 : 5000));
-  // HEAD 만 보면 본문 요청이 막힌 경우(HEAD 200 · GET 403)를 놓친다. 앞 4바이트를 실제로 받는다.
-  const res = await fetch(url, { headers: { Range: "bytes=0-3" }, redirect: "follow" });
-  const head = res.ok ? Buffer.from(await res.arrayBuffer()) : null;
-  const total = Number(res.headers.get("content-range")?.split("/")[1]);
-  if (res.status === 206 && head?.equals(buf.subarray(0, 4)) && total === size) {
+  const res = await fetch(`${url}?verify=${Date.now()}`, {
+    headers: { "Cache-Control": "no-cache" },
+    redirect: "follow",
+  });
+  const got = res.ok ? createHash("sha256").update(Buffer.from(await res.arrayBuffer())).digest("hex") : null;
+  if (got === sha256) {
     verified = true;
     break;
   }
-  console.log(`· 검증 재시도 ${i + 1}/6 (HTTP ${res.status})`);
+  console.log(`· 검증 재시도 ${i + 1}/6 (HTTP ${res.status}${got ? ", 해시 불일치" : ""})`);
 }
 if (!verified) die("익명 다운로드 검증 실패 — 공개 설정을 확인하세요");
 console.log("✓ 익명 다운로드 검증 완료");
