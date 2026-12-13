@@ -123,8 +123,10 @@ test("첨부 URL 은 우리 프로젝트 호스트로 고정한다", () => {
   assert.ok(schema.includes("NEXT_PUBLIC_SUPABASE_URL"));
 });
 
-test("DB 저장 실패는 JSON 오류로 돌려준다", () => {
-  assert.ok(route.includes("let insertError: unknown = null;"), "환경변수 누락 throw 까지 감싸야 한다");
+test("DB 저장 실패(throw 포함)는 메일 대체 경로로 가고, 그마저 실패하면 JSON 오류로 돌려준다", () => {
+  assert.ok(route.includes("let dbErrorText: string | null = null;"), "환경변수 누락 throw 까지 감싸야 한다");
+  assert.match(route, /captured = await sendInquiryEmail\(submission, \{ dbError/);
+  assert.match(route, /if \(!captured\) \{\s*return NextResponse\.json\(\{ error:/);
 });
 
 test("상한 값은 폼과 서버가 한 곳에서 나온다", () => {

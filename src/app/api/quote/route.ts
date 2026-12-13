@@ -4,11 +4,12 @@ import { randomUUID } from "crypto";
 import { Resend } from "resend";
 import { quoteFromRow, type QuoteSubmission } from "@/lib/quote-types";
 import { parseAcquisition } from "@/lib/analytics";
-import { parseQuantity } from "@/lib/quote-pricing";
-import { MANUAL_OPTION_LABELS, STYLE_LABELS } from "@/lib/quote-labels";
+import { ORDER_TYPE_SPECS, parseQuantity } from "@/lib/quote-pricing";
+import { COMPLEXITY_LABELS, MANUAL_OPTION_LABELS, STYLE_LABELS } from "@/lib/quote-labels";
 import { requireAdminApi } from "@/lib/session";
 import { normalizeQuoteInput } from "@/lib/quote-schema";
 import { createRateLimiter } from "@/lib/rate-limit";
+import { customerKeyOf } from "@/lib/customer-key";
 
 /* ── 견적 알림 메일 발송 (실패해도 사용자 응답에는 영향 없음) ── */
 const PRODUCT_LABEL: Record<string, string> = {
@@ -22,7 +23,13 @@ const PRODUCT_LABEL: Record<string, string> = {
   hobby:      "용도 · 취미용",
 };
 
-async function sendInquiryEmail(s: QuoteSubmission): Promise<void> {
+/**
+ * 운영자 알림 메일. 보냈으면 true, 설정(RESEND_API_KEY)이 없어 건너뛰었으면 false. 실패는 throw.
+ *
+ * dbError 가 있으면 DB 저장에 실패한 문의다 — 이 메일이 유일한 기록이므로 제목·본문 맨 위에
+ * 크게 표시한다. (2026-09-22 Supabase 사용량 초과로 DB 가 막혀 문의가 통째로 사라진 일이 있었다)
+ */
+async function sendInquiryEmail(s: QuoteSubmission, opts: { dbError?: string } = {}): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
   const to     = process.env.INQUIRY_TO_EMAIL ?? "ask@papercraft.kr";
   const bcc    = process.env.INQUIRY_BCC_EMAIL;
@@ -31,7 +38,7 @@ async function sendInquiryEmail(s: QuoteSubmission): Promise<void> {
 
   if (!apiKey) {
     console.warn("[api/quote] RESEND_API_KEY not set — skipping email notification");
-    return;
+    return false;
   }
 
   const productLabel = PRODUCT_LABEL[s.product] ?? s.product;
@@ -60,9 +67,21 @@ async function sendInquiryEmail(s: QuoteSubmission): Promise<void> {
       ? s.files.map((f, i) => [`참고 자료 ${i + 1}`, f.name || "파일", f.url])
       : [["참고 자료 파일", s.fileName || "—", s.fileUrl || undefined]];
 
+  // 제작 희망 디자인 — 신규 폼은 참고 파일도 디자인 줄에 붙인다. DB 가 막혀 이 메일이 유일한
+  // 기록이 될 때 여기가 빠지면 견적의 핵심(무엇을 몇 개)이 사라진다.
+  const designRows: Array<[string, string, string?]> = s.designs.map((d, i) => [
+    `디자인 ${i + 1}`,
+    [d.name || "(이름 없음)", d.quantity ? `${d.quantity}개` : "", d.complexity ? COMPLEXITY_LABELS[d.complexity] ?? d.complexity : ""]
+      .filter(Boolean)
+      .join(" · ") + (d.file?.name ? ` · 참고: ${d.file.name}` : ""),
+    d.file?.url || undefined,
+  ]);
+
   // [라벨, 값, 선택적 href] — href 가 있으면 값이 클릭 가능한 링크로 렌더된다.
   const rows: Array<[string, string, string?]> = [
     ["제품 유형",         productLabel],
+    ["주문 형태",         s.orderType ? ORDER_TYPE_SPECS[s.orderType]?.label ?? s.orderType : "—"],
+    ...designRows,
     ["샘플링 희망",       s.sampling ? "예 (생산 전 수제작 샘플 발송)" : "아니오"],
     ["디자인 개선 희망",  s.samplingImprove ? "예 (샘플링 후 디자인 개선)" : "아니오"],
     ["생산 감리 희망",    s.supervision ? "예 (생산 시 감리 진행)" : "아니오"],
@@ -108,6 +127,7 @@ async function sendInquiryEmail(s: QuoteSubmission): Promise<void> {
   <div style="padding:24px 28px 12px;border-bottom:1px solid #e5e7eb;">
     <div style="font-size:13px;letter-spacing:1px;color:#6366f1;font-weight:700;">PAPERCRAFT.KR · 새 제작 문의</div>
     <h1 style="margin:8px 0 0;font-size:22px;color:#111;">${esc(s.name)} · ${esc(productLabel)}</h1>
+    ${opts.dbError !== undefined ? `<div style="margin-top:12px;padding:12px 14px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:14px;line-height:1.5;"><b>DB 저장 실패 — 어드민 목록에 없습니다.</b> 이 메일이 이 문의의 유일한 기록입니다. 보관해 두고, DB 가 복구되면 제작 문의에 수동 등록하세요.<br/><span style="font-size:12px;color:#7f1d1d;">${esc(opts.dbError)}</span></div>` : ""}
   </div>
   <table style="width:100%;border-collapse:collapse;font-size:14px;">${tableHtml}</table>
   <div style="padding:18px 28px;background:#fafafa;border-top:1px solid #e5e7eb;font-size:13px;color:#555;line-height:1.55;">
@@ -117,10 +137,13 @@ async function sendInquiryEmail(s: QuoteSubmission): Promise<void> {
 </div></body></html>`;
 
   const textLines = rows.map(([k, v, href]) => `${k}: ${v}${href ? ` (${href})` : ""}`).join("\n");
-  const text = `[papercraft.kr] 새 제작 문의\n\n${textLines}\n\n전체 목록: ${siteUrl}/admin/quotes\n`;
+  const dbWarn = opts.dbError !== undefined
+    ? `⚠ DB 저장 실패 — 어드민 목록에 없습니다. 이 메일이 이 문의의 유일한 기록입니다. DB 가 복구되면 제작 문의에 수동 등록하세요.\n(${opts.dbError})\n\n`
+    : "";
+  const text = `${dbWarn}[papercraft.kr] 새 제작 문의\n\n${textLines}\n\n전체 목록: ${siteUrl}/admin/quotes\n`;
 
   const resend = new Resend(apiKey);
-  const subject = `[papercraft.kr] 새 제작 문의 — ${s.name} · ${productLabel}`;
+  const subject = `${opts.dbError !== undefined ? "[⚠ DB 저장 실패 — 이 메일이 유일한 기록] " : ""}[papercraft.kr] 새 제작 문의 — ${s.name} · ${productLabel}`;
   // Resend SDK 는 실패 시 throw 하지 않고 { error } 를 반환 — 반드시 체크해서 로그에 드러냄
   const { error } = await resend.emails.send({
     from,
@@ -132,6 +155,7 @@ async function sendInquiryEmail(s: QuoteSubmission): Promise<void> {
     text,
   });
   if (error) throw new Error(`Resend(운영자 알림): ${error.message ?? JSON.stringify(error)}`);
+  return true;
 }
 
 /**
@@ -295,16 +319,32 @@ export async function POST(request: Request) {
     inProgress:   false,
     stage:        "new",
     droppedAt:    null,
+    /* 영업 파이프라인 필드 — 웹 폼 문의는 늘 인바운드이고 나머지는 비어 있다.
+       DB insert 에는 넣지 않는다(컬럼 DEFAULT 'inbound' 가 채움 — 마이그레이션 전에도 저장되게) */
+    source:       "inbound",
+    org:          "",
+    /* 같은 고객 모아 보기용 — 폼에 기관명 칸이 없어 메일 주소에서 만든다 (lib/customer-key.ts) */
+    orgKey:       customerKeyOf({ email: data.email }),
+    segment:      "",
+    score:        null,
+    proposalUrl:  "",
+    proposalSentAt: null,
+    proposalSentTo: "",
+    nextActionAt: null,
+    convertedAt:  null,
+    stageChangedAt: null,
+    closedAt:     null,
+    lostReason:   "",
+    outreach:     null,
     files:        (data.files ?? []).filter((f) => f.url),
     designs,
     createdAt:    new Date().toISOString(),
   };
 
-  /* 저장 — supabaseAdmin 은 첫 사용 시 환경변수를 검증하며 throw 할 수 있다.
-     감싸지 않으면 500 이 HTML 로 나가고, 프런트의 res.json() 이 거기서 또 깨진다. */
-  let insertError: unknown = null;
+  /* DB 저장 — 실패(오류 응답·예외·8초 무응답)는 전부 아래 대체 경로로 보낸다 */
+  let dbErrorText: string | null = null;
   try {
-    const { error } = await supabaseAdmin.from("quotes").insert({
+    const { error: insertErr } = await supabaseAdmin.from("quotes").insert({
       id:             submission.id,
       product:        submission.product,
       quantity:       submission.quantity,
@@ -324,15 +364,37 @@ export async function POST(request: Request) {
       rushed:         submission.rushed,
       packaging:      submission.packaging,
       created_at:     submission.createdAt,
-    });
-    insertError = error;
-  } catch (thrown) {
-    insertError = thrown;
+    }).abortSignal(AbortSignal.timeout(8000));
+    if (insertErr) {
+      // 본문이 비어 있는 오류 응답도 있다 — 빈 문자열이면 DB 실패 표시가 통째로 사라지므로 채워 넣는다
+      dbErrorText = insertErr.message || JSON.stringify(insertErr) || "unknown";
+    }
+  } catch (e) {
+    dbErrorText = e instanceof Error ? e.message || e.name : String(e);
   }
 
-  if (insertError) {
-    console.error("[api/quote] DB insert error:", insertError);
-    return NextResponse.json({ error: "견적 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." }, { status: 500 });
+  if (dbErrorText !== null) {
+    console.error("[api/quote] DB insert error:", dbErrorText);
+    /* DB 가 멈춰도 문의는 잃지 않는다 — 운영자 알림 메일로 전부 받아 둔다.
+       메일이 실제로 나갔을 때만 고객에게 접수 완료로 답한다. 메일까지 실패하면
+       어디에도 남지 않으므로 예전처럼 오류를 보여 다시 시도하게 한다.
+       (DB 가 막힌 상태라 아래의 부가 컬럼 update 들은 건너뛴다) */
+    let captured = false;
+    try {
+      captured = await sendInquiryEmail(submission, { dbError: (dbErrorText || "unknown").slice(0, 500) });
+    } catch (mailErr) {
+      console.error("[api/quote] DB 실패 후 대체 메일도 실패 — 문의 유실:", mailErr);
+    }
+    if (!captured) {
+      return NextResponse.json({ error: "견적 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." }, { status: 500 });
+    }
+    try {
+      await sendCustomerAckEmail(submission);
+    } catch (ackErr) {
+      console.error("[api/quote] customer ack email failed:", ackErr);
+    }
+    quoteRate.recordAccepted(ip);
+    return NextResponse.json(submission, { status: 201 });
   }
 
   /* 여기부터는 접수 성공 — 레이트 리밋은 성공한 건수만 센다 */
@@ -402,6 +464,18 @@ export async function POST(request: Request) {
       .eq("id", submission.id);
     if (typeErr) {
       console.warn("[api/quote] order_type 미저장 (마이그레이션 대기?):", typeErr.message);
+    }
+  }
+
+  /* 고객(기관) 키 best-effort 저장 — org_key 컬럼(마이그레이션 20261013) 대기 대비.
+     별도 update 라 실패해도 견적 접수(insert)에는 영향이 없고, 비면 어드민이 나중에 채운다. */
+  if (submission.orgKey) {
+    const { error: keyErr } = await supabaseAdmin
+      .from("quotes")
+      .update({ org_key: submission.orgKey })
+      .eq("id", submission.id);
+    if (keyErr) {
+      console.warn("[api/quote] org_key 미저장 (마이그레이션 대기?):", keyErr.message);
     }
   }
 

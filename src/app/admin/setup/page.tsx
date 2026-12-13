@@ -8,6 +8,7 @@ import Link from "next/link";
 import { readFileSync } from "fs";
 import path from "path";
 import MigrateButton from "@/components/admin/MigrateButton";
+import ImageShrinkPanel from "@/components/admin/ImageShrinkPanel";
 
 const TABLES = [
   "portfolio_items",
@@ -18,12 +19,19 @@ const TABLES = [
   "artists",
   "assignments",
   "artist_accounts",
+  "estimates",
+  "estimate_events",
+  "google_drive_connection",
+  "lead_activities",
+  "proposal_docs",
+  "job_postings",
+  "artist_login_tokens",
 ] as const;
 
 type TableName = (typeof TABLES)[number];
 
 // studio_reviews 는 id 컬럼이 없고 skey 가 PK → 테이블별 존재 확인용 컬럼 매핑
-const PROBE_COL: Record<string, string> = { studio_reviews: "skey" };
+const PROBE_COL: Record<string, string> = { studio_reviews: "skey", artist_login_tokens: "token_hash" };
 
 /**
  * 테이블 → 그 테이블을 만드는 SQL 파일 (supabase/ 기준 상대경로).
@@ -44,6 +52,13 @@ const TABLE_SQL: Record<TableName, string> = {
   artists:          "migrations/20260607_artists.sql",
   assignments:      "migrations/20260728_quote_pipeline.sql",
   artist_accounts:  "migrations/20260802_artist_portal.sql",
+  estimates:               "migrations/20260921_estimates.sql",
+  estimate_events:         "migrations/20260921_estimates.sql",
+  google_drive_connection: "migrations/20260921_estimates.sql",
+  lead_activities:         "migrations/20261013_sales_pipeline.sql",
+  proposal_docs:           "migrations/20261015_proposal_docs.sql",
+  job_postings:            "migrations/20261113_job_board.sql",
+  artist_login_tokens:     "migrations/20261113_job_board.sql",
 };
 
 /** 테이블은 있는데 나중에 추가된 컬럼만 없는 경우 — 컬럼 단위로도 확인한다 */
@@ -119,6 +134,26 @@ const COLUMN_CHECKS: { table: TableName; column: string; sql: string; note: stri
     column: "queued",
     sql: "migrations/20260808_blog_scheduling.sql",
     note: "posts.queued / auto_published_at (블로그 주간 자동 발행 대기열)",
+  },
+  /* 영업 파이프라인 — 아웃바운드·활동 기록·수금일. 한 파일이 quotes 컬럼 묶음, lead_activities 표,
+     assignments.client_paid_at 을 함께 만든다. 표는 TABLES 에서, 컬럼은 여기서 확인한다 */
+  {
+    table: "quotes",
+    column: "source",
+    sql: "migrations/20261013_sales_pipeline.sql",
+    note: "영업 파이프라인 — 아웃바운드·활동 기록·수금일 (quotes.source / org / next_action_at / closed_at / lost_reason …)",
+  },
+  {
+    table: "assignments",
+    column: "client_paid_at",
+    sql: "migrations/20261013_sales_pipeline.sql",
+    note: "영업 파이프라인 — assignments.client_paid_at (고객 수금일)",
+  },
+  {
+    table: "proposal_docs",
+    column: "gen_status",
+    sql: "migrations/20261016_proposal_jobs.sql",
+    note: "proposal_docs.gen_status / gen_result … (제안서 AI 작성 작업 — 맥 스튜디오가 원고를 씀)",
   },
 ];
 
@@ -299,6 +334,9 @@ export default async function SetupPage() {
           </p>
         </>
       )}
+
+      {/* Supabase 전송량 절감 — 이미 올라간 원본 줄이기 (2026-09-22 무료 한도 초과 뒤) */}
+      <ImageShrinkPanel />
     </div>
   );
 }
