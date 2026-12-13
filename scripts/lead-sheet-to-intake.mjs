@@ -26,13 +26,14 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { sheetToLeads, SHEET_COLUMNS, MAX_SHEET_ROWS } from "../src/lib/papertoy-leads.ts";
+import { sheetToLeads, classifyRow, dateOnly, SHEET_COLUMNS, MAX_SHEET_ROWS } from "../src/lib/papertoy-leads.ts";
 import { validateLead, planIntake } from "../src/lib/outreach-intake.ts";
 import { normalizeOrgKey } from "../src/lib/lead-activity-types.ts";
 
 const LEADS_SHEET = "Leads";
 const ORG_COL = "기관·기업명";
-const DATE_COLS = ["발굴일", "최근 갱신일"];
+const FOUND_COL = "발굴일";
+const DATE_COLS = [FOUND_COL, "최근 갱신일"];
 
 /* ── 파일 읽기 ─────────────────────────────────────────────── */
 
@@ -59,13 +60,16 @@ function unzip(buf) {
     const local = buf.readUInt32LE(p + 42);
     const name = buf.toString("utf8", p + 46, p + 46 + nameLen);
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
-    const raw = buf.subarray(start, start + size);
-    if (method === 0) files.set(name, raw);
-    else if (method === 8) files.set(name, inflateRawSync(raw));
-    else throw new Error(`지원하지 않는 압축 방식(${method}): ${name}`);
+    if (method !== 0 && method !== 8) throw new Error(`지원하지 않는 압축 방식(${method}): ${name}`);
+    files.set(name, { method, raw: buf.subarray(start, start + size) });
     p += 46 + nameLen + extraLen + commentLen;
   }
-  return files;
+  // 필요한 파일만 그때 푼다(스타일·테마 등은 읽지 않는다)
+  return (name) => {
+    const f = files.get(name);
+    if (!f) return undefined;
+    return (f.method === 8 ? inflateRawSync(f.raw) : f.raw).toString("utf8");
+  };
 }
 
 function xmlText(s) {
@@ -82,11 +86,13 @@ function xmlText(s) {
 
 /** <si>·<is> 안의 모든 <t> 를 잇는다(서식이 섞인 글은 <r><t> 여러 개) */
 function joinT(xml) {
-  return [...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>|<t(?:\s[^>]*)?\/>/g)].map((m) => xmlText(m[1] ?? "")).join("");
+  return [...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => xmlText(m[1])).join("");
 }
 
+const ATTR_RE = new Map();
 function attr(tag, name) {
-  return new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+  if (!ATTR_RE.has(name)) ATTR_RE.set(name, new RegExp(`\\s${name}="([^"]*)"`));
+  return ATTR_RE.get(name).exec(tag)?.[1];
 }
 
 function colIndex(ref) {
@@ -98,8 +104,7 @@ function colIndex(ref) {
 
 /** xlsx 의 한 시트 → 2차원 문자열 배열(행 번호 포함). 시트 이름이 없으면 「기관·기업명」 머리글이 있는 첫 시트 */
 export function readXlsx(buf, sheetName = LEADS_SHEET) {
-  const files = unzip(buf);
-  const get = (name) => files.get(name)?.toString("utf8");
+  const get = unzip(buf);
   const workbook = get("xl/workbook.xml") ?? "";
   const rels = get("xl/_rels/workbook.xml.rels") ?? "";
   const shared = [...(get("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => joinT(m[1]));
@@ -174,8 +179,7 @@ export function readCsv(text) {
       rows.push({ rowNum: rowStart, cells: row });
       row = [];
       field = "";
-      line++;
-      rowStart = line;
+      rowStart = ++line;
     } else field += c;
   }
   if (field !== "" || row.length > 0) {
@@ -187,15 +191,14 @@ export function readCsv(text) {
 
 /* ── 그 주 고르기 ──────────────────────────────────────────── */
 
-/** 엑셀 날짜 일련번호(45000 대)나 "2026-11-30 00:00:00" → "2026-11-30". 못 읽으면 "" */
+/** 엑셀 날짜 일련번호(45000 대)도 읽는 서버 dateOnly. 못 읽으면 "" */
 export function toDateOnly(v) {
   const s = String(v ?? "").trim();
   if (/^\d{5}(\.\d+)?$/.test(s)) {
     const n = Math.floor(Number(s));
     if (n > 20000 && n < 80000) return new Date(Date.UTC(1899, 11, 30) + n * 86400000).toISOString().slice(0, 10);
   }
-  const m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
-  return m && !Number.isNaN(Date.parse(m[1])) ? m[1] : "";
+  return dateOnly(s);
 }
 
 /** "2026-W49" → 그 ISO 주의 월요일~일요일 날짜("YYYY-MM-DD") */
@@ -229,9 +232,10 @@ export function buildIntakeBodies(table, opts) {
   if (!head) throw new Error("시트가 비어 있습니다.");
   const headers = head.cells.map((h) => String(h).trim());
   const missing = SHEET_COLUMNS.filter((c) => !headers.includes(c));
-  if (missing.includes(ORG_COL) || missing.includes("발굴일")) {
+  if (missing.includes(ORG_COL) || missing.includes(FOUND_COL)) {
     throw new Error(`머리글에 꼭 있어야 할 칸이 없습니다: ${missing.join(", ")}`);
   }
+  const cols = SHEET_COLUMNS.map((c) => [c, headers.indexOf(c)]).filter(([, i]) => i >= 0);
 
   let from;
   let to;
@@ -241,41 +245,40 @@ export function buildIntakeBodies(table, opts) {
   } else ({ from, to } = isoWeekRange(opts.week));
   const inRange = (d) => d !== "" && d >= from && d <= to;
 
-  /* 행 → 머리글 객체. 날짜 칸은 YYYY-MM-DD 로 맞추고, 나머지는 셀 문자열 그대로(서버가 다듬는다) */
-  const records = data.map(({ rowNum, cells }) => {
+  /* 행 → 머리글 객체. 날짜 칸은 YYYY-MM-DD 로 맞추고, 나머지는 셀 문자열 그대로(서버가 다듬는다).
+     실행일 후보는 범위 안의 발굴일·최근 갱신일이고, 그 주 행인지는 서버 classifyRow 가 정한다 */
+  const byRunDate = new Map();
+  for (const { rowNum, cells } of data) {
     const obj = {};
-    for (const col of SHEET_COLUMNS) {
-      const i = headers.indexOf(col);
-      if (i < 0) continue;
+    for (const [col, i] of cols) {
       const v = String(cells[i] ?? "");
       obj[col] = DATE_COLS.includes(col) ? toDateOnly(v) || v.trim() : v;
     }
-    const found = toDateOnly(obj["발굴일"]);
-    const touched = toDateOnly(obj["최근 갱신일"]);
-    // 서버와 같은 규칙: 발굴일이 그날이면 신규, 아니면 최근 갱신일이 그날일 때 갱신
-    const runDate = inRange(found) ? found : inRange(touched) ? touched : "";
-    return { rowNum, key: rowKey(table.sheet, cells), obj, runDate };
-  });
+    const runDate = DATE_COLS.map((c) => obj[c]).find((d) => inRange(d) && classifyRow(obj, d));
+    if (!runDate) continue;
+    if (!byRunDate.has(runDate)) byRunDate.set(runDate, []);
+    byRunDate.get(runDate).push({ rowNum, cells, obj });
+  }
 
-  const weekRows = records.filter((r) => r.runDate);
-  const runDates = [...new Set(weekRows.map((r) => r.runDate))].sort();
+  const runDates = [...byRunDate.keys()].sort();
   const dropped = [];
   const bodies = [];
-  const orgKeys = new Set();
-  let converted = 0;
-
+  let weekRows = 0;
+  let orgs = 0;
   for (const runDate of runDates) {
+    const rows = byRunDate.get(runDate);
+    weekRows += rows.length;
     const ok = [];
-    for (const r of weekRows.filter((x) => x.runDate === runDate)) {
+    for (const r of rows) {
       const reason = checkRow(r.obj, runDate);
-      if (reason) dropped.push({ row: r.rowNum, rowKey: r.key, org: r.obj[ORG_COL]?.trim() ?? "", reason });
-      else ok.push(r);
+      if (!reason) ok.push(r);
+      else dropped.push({ row: r.rowNum, rowKey: rowKey(table.sheet, r.cells), org: r.obj[ORG_COL]?.trim() ?? "", reason });
     }
-    for (const chunk of chunkByOrg(ok, MAX_SHEET_ROWS)) {
+    const groups = Map.groupBy(ok, (r) => normalizeOrgKey(r.obj[ORG_COL]));
+    orgs += groups.size;
+    for (const chunk of chunkGroups(groups, MAX_SHEET_ROWS)) {
       bodies.push({ sheet: { runDate, file: opts.file, rows: chunk.map((r) => r.obj) } });
     }
-    converted += ok.length;
-    for (const r of ok) orgKeys.add(normalizeOrgKey(r.obj[ORG_COL]));
   }
 
   return {
@@ -286,10 +289,10 @@ export function buildIntakeBodies(table, opts) {
       range: { from, to },
       runDates,
       sheetRows: data.length,
-      weekRows: weekRows.length,
-      converted,
+      weekRows,
+      converted: weekRows - dropped.length,
       dropped,
-      orgs: orgKeys.size,
+      orgs,
       bodies: bodies.length,
       missingColumns: missing,
     },
@@ -302,21 +305,14 @@ function checkRow(obj, runDate) {
   if (!conv.ok) return conv.error;
   const s = conv.value;
   if (s.errors.length > 0) return s.errors[0].replace(/^#\d+: /, "");
-  if (s.leads.length !== 1) return "서버 기준으로 그 주 행이 아님";
   const v = validateLead(s.leads[0]);
   if (!v.ok) return v.error;
   if (planIntake([v.lead], [])[0].kind === "skip") return "기관명을 정규화할 수 없음";
   return "";
 }
 
-/** 100행씩 나누되 같은 기관은 한 본문에 둔다 — 다른 요청에 갈라지면 뒤 요청의 행이 「이미 들어감」으로 빠진다 */
-function chunkByOrg(rows, max) {
-  const groups = new Map();
-  for (const r of rows) {
-    const k = normalizeOrgKey(r.obj[ORG_COL]);
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(r);
-  }
+/** 기관 묶음을 100행씩 담되 한 기관은 한 본문에 둔다 — 다른 요청에 갈라지면 뒤 요청의 행이 「이미 들어감」으로 빠진다 */
+function chunkGroups(groups, max) {
   const chunks = [];
   let cur = [];
   for (const g of groups.values()) {
