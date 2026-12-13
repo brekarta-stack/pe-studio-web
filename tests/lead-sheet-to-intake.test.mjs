@@ -161,6 +161,8 @@ test("날짜 칸: 엑셀 일련번호·시각 붙은 문자열을 YYYY-MM-DD 로
   assert.equal(toDateOnly("2026-11-30 00:00:00"), "2026-11-30");
   assert.equal(toDateOnly(""), "");
   assert.equal(toDateOnly("미정"), "");
+  assert.equal(toDateOnly("2026-11-31"), "");
+  assert.equal(toDateOnly("2026-02-29"), "");
 });
 
 test("CSV: 따옴표 안의 쉼표·줄바꿈·겹따옴표, BOM, CRLF", () => {
@@ -173,6 +175,7 @@ test("CSV: 따옴표 안의 쉼표·줄바꿈·겹따옴표, BOM, CRLF", () => {
     ]
   );
   assert.equal(t.rows[1].rowNum, 2);
+  assert.throws(() => readCsv('a,b\n"가상시,1\n가상몰,2\n'), /2행에서 연 따옴표/);
 });
 
 test("xlsx: Leads 시트를 찾아 공유·인라인·서식 문자열과 날짜 일련번호를 읽는다", () => {
@@ -288,6 +291,8 @@ test("실행일 뒤에 붙은 신호는 그 실행일 기록에서 뺀다", () =
   assert.equal(signalAsOf(obj, "2026-11-30")["신호 요약"], "첫 신호");
   assert.equal(signalAsOf(obj, "2026-12-02")["신호 요약"], "첫 신호; [2026-12-02] 수요일 신호");
   assert.equal(signalAsOf(obj, "2026-12-09"), obj);
+  const event = { "신호 요약": "[2026-12-20] 겨울 팝업 개막 예정" };
+  assert.equal(signalAsOf(event, "2026-11-30"), event);
   const rows = [lead({ "최근 갱신일": "2026-12-02", "신호 요약": "첫 신호; [2026-12-02] 수요일 신호" })];
   const { bodies } = buildIntakeBodies(table(rows), { file: "x", week: "2026-W49" });
   assert.equal(bodies[0].sheet.rows[0]["신호 요약"], "첫 신호");
@@ -330,9 +335,11 @@ test("1904 날짜 체계 통합 문서는 거절한다", () => {
   assert.throws(() => readXlsx(z), /1904/);
 });
 
-test("꼭 있어야 할 머리글이 없으면 멈춘다", () => {
-  const headers = SHEET_COLUMNS.filter((c) => c !== "기관·기업명");
-  assert.throws(() => buildIntakeBodies(table([lead()], headers), { file: "x", week: "2026-W49" }), /기관·기업명/);
+test("꼭 있어야 할 머리글(기관명·발굴일·최근 갱신일)이 없으면 멈춘다", () => {
+  for (const col of ["기관·기업명", "발굴일", "최근 갱신일"]) {
+    const headers = SHEET_COLUMNS.filter((c) => c !== col);
+    assert.throws(() => buildIntakeBodies(table([lead()], headers), { file: "x", week: "2026-W49" }), new RegExp(col));
+  }
 });
 
 test("CLI: CSV 를 읽어 표준출력에 본문 한 줄, 표준오류에 보고, --out 은 파일로", () => {
@@ -375,7 +382,18 @@ test("CLI: CSV 를 읽어 표준출력에 본문 한 줄, 표준오류에 보고
   assert.equal(run("--week", "2026-W49", "--report", csv.replace("leads.csv", "LEADS.CSV")).status, 1);
   assert.equal(run("--week", "2026-W49", "--out", path.join(dir, "a.json"), "--report", path.join(dir, "A.json")).status, 1);
   assert.ok(!existsSync(path.join(dir, "a.json")));
+  // 보고 폴더가 없으면 본문도 남기지 않는다
+  assert.equal(run("--week", "2026-W49", "--out", path.join(dir, "b.json"), "--report", path.join(dir, "no", "r.json")).status, 1);
+  assert.ok(!existsSync(path.join(dir, "b.json")));
   assert.ok(readFileSync(csv, "utf8").startsWith('"발굴일"'));
+
+  // 못 읽는 날짜가 있으면 종료 코드 3 — 본문은 끝까지 나온다
+  const csv2 = path.join(dir, "bad-date.csv");
+  const rows2 = [...Array.from({ length: 60 }, (_, i) => lead({ "기관·기업명": `종이상회${i}` })), lead({ 발굴일: "11/30/26" })];
+  writeFileSync(csv2, [SHEET_COLUMNS.map(q).join(","), ...rows2.map((r) => SHEET_COLUMNS.map((c) => q(r[c])).join(","))].join("\n"));
+  const r3 = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", SCRIPT, csv2, "--week", "2026-W49"], { encoding: "utf8" });
+  assert.equal(r3.status, 3);
+  assert.equal(JSON.parse(r3.stdout).sheet.rows.length, 60);
 
   assert.equal(run().status, 2);
   assert.equal(run("--week", "2026-W49", "--date", "2026-11-30").status, 2);

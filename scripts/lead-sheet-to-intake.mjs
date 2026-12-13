@@ -20,7 +20,7 @@
  *
  * 운영 입구를 부르지 않는다. 보내는 일은 사람 확인 뒤 scripts/import-outreach.mjs 처럼 따로 한다.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -186,6 +186,7 @@ export function readCsv(text) {
       rowStart = ++line;
     } else field += c;
   }
+  if (quoted) throw new Error(`CSV ${rowStart}행에서 연 따옴표가 파일 끝까지 닫히지 않았습니다.`);
   if (field !== "" || row.length > 0) {
     row.push(field);
     rows.push({ rowNum: rowStart, cells: row });
@@ -202,7 +203,9 @@ export function toDateOnly(v) {
     const n = Math.floor(Number(s));
     if (n > 20000 && n < 80000) return new Date(Date.UTC(1899, 11, 30) + n * 86400000).toISOString().slice(0, 10);
   }
-  return dateOnly(s);
+  const d = dateOnly(s);
+  // 달력에 없는 날(11월 31일)은 서버가 다음 달로 넘겨 묶음 날짜와 기록 날짜가 어긋난다 — 못 읽는 날짜로 본다
+  return d && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d ? d : "";
 }
 
 /** "2026-W49" → 그 ISO 주의 월요일~일요일 날짜("YYYY-MM-DD") */
@@ -236,7 +239,7 @@ export function buildIntakeBodies(table, opts) {
   if (!head) throw new Error("시트가 비어 있습니다.");
   const headers = head.cells.map((h) => String(h).trim());
   const missing = SHEET_COLUMNS.filter((c) => !headers.includes(c));
-  if (missing.includes(ORG_COL) || missing.includes(FOUND_COL)) {
+  if ([ORG_COL, ...DATE_COLS].some((c) => missing.includes(c))) {
     throw new Error(`머리글에 꼭 있어야 할 칸이 없습니다: ${missing.join(", ")}`);
   }
   const cols = SHEET_COLUMNS.map((c) => [c, headers.indexOf(c)]).filter(([, i]) => i >= 0);
@@ -319,7 +322,8 @@ export function buildIntakeBodies(table, opts) {
 export function signalAsOf(obj, runDate) {
   const summary = obj[SIGNAL_COL];
   if (!summary) return obj;
-  const later = [...summary.matchAll(/\[(\d{4}-\d{2}-\d{2})\]/g)].find((m) => m[1] > runDate);
+  // 갱신 구분자는 "; [날짜]" 뿐이다 — 본문 속 [행사 날짜] 는 건드리지 않는다
+  const later = [...summary.matchAll(/;\s*\[(\d{4}-\d{2}-\d{2})\]/g)].find((m) => m[1] > runDate);
   if (!later) return obj;
   return { ...obj, [SIGNAL_COL]: summary.slice(0, later.index).replace(/[\s;]+$/, "") };
 }
@@ -415,13 +419,25 @@ function main(argv) {
   if (new Set(keys).size !== keys.length || keys.includes(key(o.input))) fail("출력·보고 파일이 입력 파일이나 서로와 겹칩니다.");
   const exists = outputs.filter((f) => existsSync(f));
   if (exists.length > 0) fail(`이미 있는 파일에는 쓰지 않습니다: ${exists.join(", ")}`);
+  const noDir = outputs.filter((f) => !existsSync(path.dirname(path.resolve(f))));
+  if (noDir.length > 0) fail(`출력 폴더가 없습니다: ${noDir.join(", ")}`);
 
-  // wx — 검사와 쓰기 사이에 생긴 파일도 덮지 않는다
-  lines.forEach((l, i) => o.out && writeFileSync(targets[i], `${l}\n`, { flag: "wx" }));
+  // wx — 검사와 쓰기 사이에 생긴 파일도 덮지 않는다. 쓰다 실패하면 이번에 만든 파일만 지운다
+  const files = [...lines.map((l, i) => [targets[i], `${l}\n`]).filter(() => o.out), ...(o.report ? [[o.report, `${rep}\n`]] : [])];
+  const made = [];
+  try {
+    for (const [f, text] of files) {
+      writeFileSync(f, text, { flag: "wx" });
+      made.push(f);
+    }
+  } catch (e) {
+    for (const f of made) rmSync(f, { force: true });
+    fail(`파일을 쓰지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+  }
   if (!o.out && lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
-  if (o.report) writeFileSync(o.report, `${rep}\n`, { flag: "wx" });
   console.error(rep);
-  if (report.unreadableDates.length > 0) process.exit(3);
+  // exit() 는 파이프로 나가는 중인 본문을 자를 수 있다 — 종료 코드만 정한다
+  if (report.unreadableDates.length > 0) process.exitCode = 3;
 }
 
 function fail(msg) {
