@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 주간 리드 발굴 엑셀 → 인테이크 요청 본문 (Node >= 22, 의존성 없음, 네트워크 호출 없음)
+ * 주간 리드 발굴 엑셀 → 인테이크 요청 본문 (Node >= 22.18 — .ts 를 옵션 없이 읽는 판, 의존성 없음, 네트워크 호출 없음)
  *
  *   node scripts/lead-sheet-to-intake.mjs <paper_toy_leads_YYYY-MM-DD.xlsx | leads.csv> \
  *       (--week 2026-W49 | --date 2026-11-30) [--out body.json] [--report report.json]
@@ -32,6 +32,7 @@ import { validateLead, planIntake } from "../src/lib/outreach-intake.ts";
 const LEADS_SHEET = "Leads";
 const ORG_COL = "기관·기업명";
 const FOUND_COL = "발굴일";
+const SIGNAL_COL = "신호 요약";
 const DATE_COLS = [FOUND_COL, "최근 갱신일"];
 
 /* ── 파일 읽기 ─────────────────────────────────────────────── */
@@ -124,10 +125,10 @@ export function readXlsx(buf, sheetName = LEADS_SHEET) {
   const parse = (file) => {
     const xml = get(file) ?? "";
     const out = [];
-    for (const rm of xml.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
+    for (const rm of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const rowNum = Number(attr(rm[1], "r")) || out.length + 1;
       const cells = [];
-      for (const cm of rm[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      for (const cm of (rm[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const type = attr(cm[1], "t");
         const body = cm[2] ?? "";
         const v = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1];
@@ -251,17 +252,23 @@ export function buildIntakeBodies(table, opts) {
   /* 행 → 머리글 객체. 날짜 칸은 YYYY-MM-DD 로 맞추고, 나머지는 셀 문자열 그대로(서버가 다듬는다).
      실행일 후보는 범위 안의 발굴일·최근 갱신일이고, 그 주 행인지는 서버 classifyRow 가 정한다 */
   const byRunDate = new Map();
+  const unreadableDates = [];
   for (const { rowNum, cells } of data) {
     const obj = {};
     for (const [col, i] of cols) {
       const v = String(cells[i] ?? "");
-      obj[col] = DATE_COLS.includes(col) ? toDateOnly(v) || v.trim() : v;
+      if (!DATE_COLS.includes(col)) obj[col] = v;
+      else {
+        obj[col] = toDateOnly(v) || v.trim();
+        // 못 읽는 날짜는 그 주 판정에서 조용히 빠진다 — 「정말 0건」과 구분되게 보고한다
+        if (v.trim() && !toDateOnly(v)) unreadableDates.push({ row: rowNum, column: col, value: v.trim().slice(0, 40) });
+      }
     }
     // 같은 주 월요일 발굴·수요일 갱신이면 두 실행일 모두에 넣는다 — 실행일마다 활동 기록 한 줄
     for (const runDate of new Set(DATE_COLS.map((c) => obj[c]))) {
       if (!inRange(runDate) || !classifyRow(obj, runDate)) continue;
       if (!byRunDate.has(runDate)) byRunDate.set(runDate, []);
-      byRunDate.get(runDate).push({ rowNum, cells, obj });
+      byRunDate.get(runDate).push({ rowNum, cells, obj: signalAsOf(obj, runDate) });
     }
   }
 
@@ -297,11 +304,24 @@ export function buildIntakeBodies(table, opts) {
       weekRows,
       converted: weekRows - dropped.length,
       dropped,
+      unreadableDates,
       orgs: orgs.size,
       bodies: bodies.length,
       missingColumns: missing,
     },
   };
+}
+
+/**
+ * 신호 요약은 갱신마다 "; [YYYY-MM-DD] 새 신호" 가 붙는다. 실행일 뒤에 붙은 신호는 그 실행일 기록에 넣지 않는다
+ * — 월요일 발굴 기록에 수요일 신호가 미리 섞이지 않게(서버는 갱신 행에서 [실행일] 뒤만 떼어 쓴다).
+ */
+export function signalAsOf(obj, runDate) {
+  const summary = obj[SIGNAL_COL];
+  if (!summary) return obj;
+  const later = [...summary.matchAll(/\[(\d{4}-\d{2}-\d{2})\]/g)].find((m) => m[1] > runDate);
+  if (!later) return obj;
+  return { ...obj, [SIGNAL_COL]: summary.slice(0, later.index).replace(/[\s;]+$/, "") };
 }
 
 /** 서버가 그 행을 받아 리드로 만들 수 있는지 — 같은 코드로 돌린다. 통과면 서버가 쓸 기관 키, 아니면 사유 */
@@ -375,30 +395,38 @@ function main(argv) {
   }
   const { bodies, report } = result;
   const lines = bodies.map((b) => JSON.stringify(b));
+  const rep = JSON.stringify(report, null, 2);
+
+  /* 쓰기 전에 모든 출력 경로를 검사한다 — 원본을 덮거나, 지난 실행의 본문(번호 붙은 것 포함)이 이번 결과처럼 남지 않게
+     새 이름만 받는다. 맥은 대소문자를 가리지 않으므로 존재 여부와 이름 비교 모두 대소문자 무시로 한다 */
+  let targets = [];
   if (o.out) {
     const ext = path.extname(o.out);
     const base = o.out.slice(0, o.out.length - ext.length);
-    const targets = lines.map((_, i) => (i === 0 ? o.out : `${base}-${i + 1}${ext}`));
-    // 원본을 덮거나, 지난 실행의 본문(번호 붙은 것 포함)이 이번 결과처럼 남지 않게 — 새 이름만 받는다
+    targets = lines.map((_, i) => (i === 0 ? o.out : `${base}-${i + 1}${ext}`));
     const dir = path.dirname(path.resolve(o.out));
-    const stale = new RegExp(`^${escapeRe(path.basename(base))}(-\\d+)?${escapeRe(ext)}$`);
+    const stale = new RegExp(`^${escapeRe(path.basename(base))}(-\\d+)?${escapeRe(ext)}$`, "i");
     const taken = existsSync(dir) ? readdirSync(dir).filter((f) => stale.test(f)) : [];
-    const clash = [o.input, o.report].filter(Boolean).map((f) => path.resolve(f)).filter((f) => targets.map((t) => path.resolve(t)).includes(f) || f === path.resolve(o.out));
-    if (taken.length > 0 || clash.length > 0) {
-      console.error(`오류: 출력 파일 이름이 이미 쓰였거나 입력·보고 파일과 겹칩니다: ${[...taken, ...clash].join(", ")} — 새 이름을 주세요.`);
-      process.exit(1);
-    }
-    lines.forEach((l, i) => writeFileSync(targets[i], `${l}\n`));
-  } else if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
-  const rep = JSON.stringify(report, null, 2);
-  if (o.report) {
-    if (path.resolve(o.report) === path.resolve(o.input)) {
-      console.error("오류: 보고 파일이 입력 파일과 같습니다.");
-      process.exit(1);
-    }
-    writeFileSync(o.report, `${rep}\n`);
+    if (taken.length > 0) fail(`출력 파일 이름이 이미 쓰였습니다: ${taken.join(", ")} — 새 이름을 주세요.`);
   }
+  const outputs = [...targets, ...(o.report ? [o.report] : [])];
+  const key = (f) => path.resolve(f).toLowerCase();
+  const keys = outputs.map(key);
+  if (new Set(keys).size !== keys.length || keys.includes(key(o.input))) fail("출력·보고 파일이 입력 파일이나 서로와 겹칩니다.");
+  const exists = outputs.filter((f) => existsSync(f));
+  if (exists.length > 0) fail(`이미 있는 파일에는 쓰지 않습니다: ${exists.join(", ")}`);
+
+  // wx — 검사와 쓰기 사이에 생긴 파일도 덮지 않는다
+  lines.forEach((l, i) => o.out && writeFileSync(targets[i], `${l}\n`, { flag: "wx" }));
+  if (!o.out && lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
+  if (o.report) writeFileSync(o.report, `${rep}\n`, { flag: "wx" });
   console.error(rep);
+  if (report.unreadableDates.length > 0) process.exit(3);
+}
+
+function fail(msg) {
+  console.error(`오류: ${msg}`);
+  process.exit(1);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));

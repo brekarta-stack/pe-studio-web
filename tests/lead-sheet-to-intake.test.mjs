@@ -19,6 +19,7 @@ import {
   isoWeekRange,
   readCsv,
   readXlsx,
+  signalAsOf,
   toDateOnly,
 } from "../scripts/lead-sheet-to-intake.mjs";
 import { sheetToLeads, SHEET_COLUMNS } from "../src/lib/papertoy-leads.ts";
@@ -282,6 +283,48 @@ test("한 기관이 한 실행일에 100행을 넘으면 본문을 만들지 않
   assert.throws(() => buildIntakeBodies(table(rows), { file: "x", week: "2026-W49" }), /상한 100행/);
 });
 
+test("실행일 뒤에 붙은 신호는 그 실행일 기록에서 뺀다", () => {
+  const obj = { "신호 요약": "첫 신호; [2026-12-02] 수요일 신호; [2026-12-09] 다음 주 신호" };
+  assert.equal(signalAsOf(obj, "2026-11-30")["신호 요약"], "첫 신호");
+  assert.equal(signalAsOf(obj, "2026-12-02")["신호 요약"], "첫 신호; [2026-12-02] 수요일 신호");
+  assert.equal(signalAsOf(obj, "2026-12-09"), obj);
+  const rows = [lead({ "최근 갱신일": "2026-12-02", "신호 요약": "첫 신호; [2026-12-02] 수요일 신호" })];
+  const { bodies } = buildIntakeBodies(table(rows), { file: "x", week: "2026-W49" });
+  assert.equal(bodies[0].sheet.rows[0]["신호 요약"], "첫 신호");
+  const wed = sheetToLeads(bodies[1].sheet);
+  assert.equal(wed.ok && wed.value.leads[0].signal, "수요일 신호");
+});
+
+test("못 읽는 날짜는 행 번호·원래 값으로 보고한다", () => {
+  const rows = [lead({ 발굴일: "11/30/26", "최근 갱신일": "11/30/26" })];
+  const { report } = buildIntakeBodies(table(rows), { file: "x", week: "2026-W49" });
+  assert.equal(report.weekRows, 0);
+  assert.deepEqual(report.unreadableDates, [
+    { row: 2, column: "발굴일", value: "11/30/26" },
+    { row: 2, column: "최근 갱신일", value: "11/30/26" },
+  ]);
+});
+
+test("xlsx: 닫는 태그 없는 빈 행이 다음 행 번호를 가져가지 않는다", () => {
+  const z = zip([
+    ["xl/workbook.xml", `<workbook><sheets><sheet name="Leads" r:id="rId1"/></sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`],
+    [
+      "xl/worksheets/sheet1.xml",
+      `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>기관·기업명</t></is></c></row><row r="2" ht="15"/><row r="3"><c r="A3" t="inlineStr"><is><t>가상시</t></is></c></row></sheetData></worksheet>`,
+    ],
+  ]);
+  const t = readXlsx(z);
+  assert.deepEqual(
+    t.rows.map((r) => [r.rowNum, r.cells.join("|")]),
+    [
+      [1, "기관·기업명"],
+      [2, ""],
+      [3, "가상시"],
+    ]
+  );
+});
+
 test("1904 날짜 체계 통합 문서는 거절한다", () => {
   const z = zip([["xl/workbook.xml", `<workbook><workbookPr date1904="1"/><sheets/></workbook>`]]);
   assert.throws(() => readXlsx(z), /1904/);
@@ -329,6 +372,9 @@ test("CLI: CSV 를 읽어 표준출력에 본문 한 줄, 표준오류에 보고
   assert.equal(run("--week", "2026-W49", "--out", path.join(dir, "fresh.json")).status, 1);
   assert.equal(run("--week", "2026-W49", "--out", csv).status, 1);
   assert.equal(run("--week", "2026-W49", "--report", csv).status, 1);
+  assert.equal(run("--week", "2026-W49", "--report", csv.replace("leads.csv", "LEADS.CSV")).status, 1);
+  assert.equal(run("--week", "2026-W49", "--out", path.join(dir, "a.json"), "--report", path.join(dir, "A.json")).status, 1);
+  assert.ok(!existsSync(path.join(dir, "a.json")));
   assert.ok(readFileSync(csv, "utf8").startsWith('"발굴일"'));
 
   assert.equal(run().status, 2);

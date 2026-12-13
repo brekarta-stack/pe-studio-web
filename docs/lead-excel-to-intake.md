@@ -12,11 +12,13 @@ node scripts/lead-sheet-to-intake.mjs paper_toy_leads_2026-11-30.xlsx --week 202
   **그 실행일에 저장된 파일**(`paper_toy_leads_<실행일>.xlsx`)을 쓴다. 루틴은 매주 지난 행을 이어 붙이지만, 같은 기관이 나중에 다시 갱신되면
   「최근 갱신일」이 덮여서 최신 파일로는 지난 주의 갱신 행을 찾지 못한다(신규 행은 찾는다). 1904 날짜 체계 통합 문서는 거절한다.
 - 대상: `--week YYYY-Www`(ISO 주, 월~일) 또는 `--date YYYY-MM-DD`(실행일) 중 하나.
-- `--out` 은 새 이름만 받는다 — 같은 이름(번호 붙은 `-2` 등 포함)의 파일이 이미 있거나 입력·보고 파일과 겹치면 아무것도 쓰지 않고 멈춘다.
+- Node 22.18 이상(`.ts` 를 옵션 없이 읽는 판).
+- `--out`·`--report` 는 새 이름만 받는다 — 같은 이름(번호 붙은 `-2` 등 포함, 대소문자 무시)의 파일이 이미 있거나 입력 파일·서로와 겹치면 아무것도 쓰지 않고 멈춘다.
   지난 실행의 본문이 이번 결과처럼 남아 잘못 보내지는 일을 막기 위해서다.
 - 표준출력: 한 줄에 요청 본문 하나. 보통 한 줄이다. 그 주에 실행일이 둘이거나(재실행) 100행이 넘으면 여러 줄이고, 줄마다 한 번씩 보낸다.
 - 표준오류: 검사 보고 JSON(아래). Node 가 `.ts` 를 읽을 때 경고를 먼저 찍을 수 있어, 기계가 읽을 때는 `--report` 파일을 쓴다.
-- 종료 코드: 0 성공(버린 행이 있어도 0 — 보고의 `dropped` 를 본다), 1 파일·머리글·출력 경로 오류 또는 한 기관이 한 실행일에 100행 초과, 2 사용법 오류.
+- 종료 코드: 0 성공(버린 행이 있어도 0 — 보고의 `dropped` 를 본다), 1 파일·머리글·출력 경로 오류 또는 한 기관이 한 실행일에 100행 초과, 2 사용법 오류,
+  3 본문은 만들었지만 못 읽는 날짜가 있음(보고 `unreadableDates` 의 행 번호·원래 값을 보고 고친 뒤 다시 돌린다 — 그 행은 그 주에서 빠졌을 수 있다).
 
 ## 출력 모양 — 입구 API 의 `sheet` 요청
 
@@ -60,7 +62,7 @@ node scripts/lead-sheet-to-intake.mjs paper_toy_leads_2026-11-30.xlsx --week 202
 | 연락처(전화) | `phone` | 〃 |
 | 이메일 | `contactEmail` | 〃 |
 | 제안 IP 아이디어 | `subject` | 300자에서 자름 |
-| 신호 요약 | `signal` | 갱신 행은 `[runDate]` 뒤의 그 주 몫만 |
+| 신호 요약 | `signal` | 이 스크립트가 실행일 뒤에 붙은 `[날짜]` 신호를 뗀다(월요일 기록에 수요일 신호가 섞이지 않게). 서버는 갱신 행에서 `[runDate]` 뒤의 그 주 몫만 쓴다 |
 | 출처 URL | `sourceUrl` | |
 | 점수 | `score` | 1..5 정수가 아니면 `null` |
 | 다음 액션 | `nextAction` | |
@@ -89,7 +91,9 @@ node scripts/lead-sheet-to-intake.mjs paper_toy_leads_2026-11-30.xlsx --week 202
 
 ```json
 { "file": "…", "sheet": "Leads", "range": {"from":"2026-11-30","to":"2026-12-06"}, "runDates": ["2026-11-30"],
-  "sheetRows": 8, "weekRows": 3, "converted": 3, "dropped": [ {"row": 5, "rowKey": "…", "org": "", "reason": "기관·기업명이 비어 있습니다."} ],
+  "sheetRows": 8, "weekRows": 3, "converted": 3,
+  "dropped": [ {"row": 5, "runDate": "2026-11-30", "rowKey": "…", "org": "", "reason": "기관·기업명이 비어 있습니다."} ],
+  "unreadableDates": [ {"row": 9, "column": "발굴일", "value": "11/30/26"} ],
   "orgs": 3, "bodies": 1, "missingColumns": [] }
 ```
 
