@@ -39,7 +39,7 @@ import {
 } from "@/lib/quote-pricing";
 import { prepareImageForUpload } from "@/lib/image-resize";
 import { QUOTE_LIMITS, isEmailLike, normalizeEmail } from "@/lib/quote-schema";
-import { LOGO_ACCEPT, UPLOAD_ACCEPT } from "@/lib/upload-rules";
+import { LOGO_ACCEPT, UPLOAD_ACCEPT, UPLOAD_MAX_BYTES } from "@/lib/upload-rules";
 import {
   PaperToyIcon,
   GearIcon,
@@ -781,6 +781,11 @@ export default function QuoteForm() {
   /** 단일 파일 업로드 → 공개 URL 반환 (실패 시 throw) */
   const uploadOne = async (f: File): Promise<QuoteFile> => {
     const prepared = await prepareImageForUpload(f);
+    // 한도를 넘으면 플랫폼이 413 으로 끊어 서버 안내가 안 온다 — 보내기 전에 이유를 보여 준다
+    if (prepared.file.size > UPLOAD_MAX_BYTES) {
+      const mb = Math.floor(UPLOAD_MAX_BYTES / (1024 * 1024));
+      throw new Error(`파일이 너무 큽니다. 문서·PDF·AI·ZIP 은 ${mb}MB 이하만 첨부됩니다. 큰 파일은 메일(ask@papercraft.kr)로 보내 주세요.`);
+    }
     const fd = new FormData();
     fd.append("file", prepared.file, prepared.file.name);
     const res = await fetch("/api/quote/upload", { method: "POST", body: fd });
