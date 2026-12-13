@@ -13,6 +13,9 @@
  *   · total    — 총 요청. 남용을 막는다. 고객사 사무실은 공용 IP(NAT)라
  *                여러 담당자가 한 IP 로 잡히므로 넉넉해야 한다.
  *
+ * 접수 자리는 요청이 들어올 때 **먼저 잡고**(allow), 접수에 실패하면 돌려준다(release).
+ * 저장이 끝난 뒤에 세면, 동시에 들어온 요청들이 모두 "아직 0건" 을 보고 한도를 넘는다.
+ *
  * 서버리스 인스턴스마다 별도 맵이라 정확한 전역 한도는 아니다. 목적이
  * "실수·남용 완화"지 "정밀 과금"이 아니므로 이 정도로 충분하다.
  */
@@ -20,7 +23,7 @@
 export interface RateWindow {
   /** 이 창에서 받은 총 요청 수 */
   total: number;
-  /** 이 창에서 실제로 접수된 건수 */
+  /** 이 창에서 접수됐거나 접수 중인 건수 (실패하면 release 로 돌려준다) */
   accepted: number;
   /** 창이 끝나는 시각 (ms) */
   reset: number;
@@ -38,10 +41,10 @@ export interface RateLimiterOptions {
 }
 
 export interface RateLimiter {
-  /** 요청을 받아도 되는가. 호출할 때마다 총 요청 수가 1 올라간다 */
+  /** 요청을 받아도 되는가. 총 요청 수가 1 오르고, 받으면 접수 자리 하나를 잡는다 */
   allow(ip: string, now?: number): boolean;
-  /** 접수 성공을 기록한다 — 실패한 시도는 한도를 깎지 않는다 */
-  recordAccepted(ip: string, now?: number): void;
+  /** 접수에 실패한 요청의 자리를 돌려준다 — 실패한 시도는 한도를 깎지 않는다 */
+  release(ip: string, now?: number): void;
   /** 현재 창 상태 (테스트·진단용) */
   peek(ip: string, now?: number): RateWindow | null;
   /** 보관 중인 IP 수 (테스트·진단용) */
@@ -70,10 +73,13 @@ export function createRateLimiter(opts: RateLimiterOptions): RateLimiter {
     allow(ip, now = Date.now()) {
       const w = currentWindow(ip, now);
       w.total++;
-      return w.total <= totalLimit && w.accepted < acceptLimit;
+      if (w.total > totalLimit || w.accepted >= acceptLimit) return false;
+      w.accepted++;
+      return true;
     },
-    recordAccepted(ip, now = Date.now()) {
-      currentWindow(ip, now).accepted++;
+    release(ip, now = Date.now()) {
+      const w = windows.get(ip);
+      if (w && now <= w.reset && w.accepted > 0) w.accepted--;
     },
     peek(ip, now = Date.now()) {
       const w = windows.get(ip);

@@ -252,12 +252,21 @@ export const maxDuration = 60;
 
 // POST /api/quote — 제작 문의 저장 (누구나 가능)
 export async function POST(request: Request) {
-  /* 레이트 리밋 */
+  /* 레이트 리밋 — 접수 자리를 먼저 잡고, 접수(201)가 아니면 돌려준다 */
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   if (!quoteRate.allow(ip)) {
     return NextResponse.json({ error: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." }, { status: 429 });
   }
+  let res: Response | undefined;
+  try {
+    res = await acceptQuote(request);
+    return res;
+  } finally {
+    if (res?.status !== 201) quoteRate.release(ip);
+  }
+}
 
+async function acceptQuote(request: Request): Promise<Response> {
   /* 입력 파싱 */
   let raw: unknown;
   try {
@@ -393,12 +402,8 @@ export async function POST(request: Request) {
     } catch (ackErr) {
       console.error("[api/quote] customer ack email failed:", ackErr);
     }
-    quoteRate.recordAccepted(ip);
     return NextResponse.json(submission, { status: 201 });
   }
-
-  /* 여기부터는 접수 성공 — 레이트 리밋은 성공한 건수만 센다 */
-  quoteRate.recordAccepted(ip);
 
   /* 제작 희망 디자인 best-effort 저장 — 'designs' 컬럼(마이그레이션 20260803)이
      없으면 조용히 건너뛴다. 별도 update 라 컬럼 부재 시에도 접수 자체는 성공한다.

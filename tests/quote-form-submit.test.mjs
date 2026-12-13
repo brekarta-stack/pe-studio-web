@@ -23,12 +23,18 @@ const form = await readFile(FORM, "utf8");
 const route = await readFile(ROUTE, "utf8");
 
 test("자유 입력마다 글자 수 상한이 걸려 있다 — 서버 상한과 같은 값으로", () => {
-  for (const key of ["notes", "colorRequest", "productText", "name", "email", "phone", "designName"]) {
+  for (const key of ["notes", "colorRequest", "productText", "name", "phone", "designName"]) {
     assert.ok(
       form.includes(`maxLength={QUOTE_LIMITS.${key}}`),
       `${key} 에 maxLength 가 없다 — 길게 쓰면 서버에서 잘리거나 거절된다`,
     );
   }
+});
+
+test("이메일 칸은 자르지도, 브라우저가 먼저 막지도 않는다 — 정리·판정은 공용 규칙이 한다", () => {
+  assert.ok(!form.includes("maxLength={QUOTE_LIMITS.email}"), "잘린 주소는 다른 사람 주소다");
+  const emailInput = /id="email"[\s\S]*?\/>/.exec(form)?.[0] ?? "";
+  assert.ok(emailInput.includes('type="text"'), '"홍길동 <a@b.com>" 붙여넣기를 브라우저가 막으면 안 된다');
 });
 
 test("폼과 서버가 같은 이메일 규칙을 쓴다", () => {
@@ -95,16 +101,10 @@ test("입력 거절과 절삭은 로그에 남는다", () => {
   assert.ok(route.includes("[api/quote] 일부 값을 잘라서 접수"));
 });
 
-test("레이트 리밋은 접수 성공만 센다", () => {
+test("레이트 리밋은 접수 자리를 먼저 잡고, 접수가 아니면 돌려준다", () => {
   // 규칙 자체의 검증은 tests/rate-limit.test.mjs — 여기서는 배선만 확인한다
   assert.ok(route.includes("quoteRate.allow(ip)"), "요청 한도를 확인해야 한다");
-  assert.ok(
-    route.includes("quoteRate.recordAccepted(ip);"),
-    "접수 성공만 기록해야 한다 — 실패한 시도가 한도를 깎으면 안 된다",
-  );
-  const acceptIdx = route.indexOf("quoteRate.recordAccepted(ip);");
-  const insertIdx = route.indexOf("if (insertError) {");
-  assert.ok(acceptIdx > insertIdx, "저장에 성공한 뒤에 기록해야 한다");
+  assert.match(route, /finally \{\s*if \(res\?\.status !== 201\) quoteRate\.release\(ip\);/);
 });
 
 test("한 줄 필드는 개행을 접고, 요구사항만 줄바꿈을 살린다", () => {

@@ -153,10 +153,20 @@ export function normalizeEmail(raw: unknown): string {
     .replace(/^mailto:/i, "")
     .replace(/＠/g, "@")            // 전각 ＠
     .replace(/[．。]/g, ".")    // 전각 마침표 · 한글 문장부호
-    .replace(/^[\s'"([<]+/, "")
-    .replace(/[\s'")\]>]+$/, "")
-    .replace(/[.,;:]+$/, "")
     .trim();
+
+  /* 이미 회신 가능한 주소면 더 손대지 않는다 — 'a@b.com 같은 주소의 앞 따옴표를 떼면
+     다른 사서함이 된다. 앞쪽은 감싼 쌍일 때만, 끝 구두점은 그래야 주소가 될 때만 걷는다. */
+  if (!isEmailLike(s)) {
+    s = s
+      .replace(/[\s.,;:]+$/, "")
+      .replace(/^(['"])(.*)\1$/, "$2")
+      .replace(/^\((.*)\)$/, "$1")
+      .replace(/^\[(.*)\]$/, "$1")
+      // 도메인 끝에는 올 수 없는 문자라 떼어도 주소가 바뀌지 않는다
+      .replace(/[\s'")\]>.,;:]+$/, "")
+      .trim();
+  }
 
   /* 여기서 상한에 맞춰 자르면 안 된다. 226자 주소를 200자로 자르면 형식은 멀쩡한
      다른 주소가 되어 확인 메일과 replyTo 가 엉뚱한 곳으로 간다.
@@ -172,7 +182,10 @@ const EMAIL_RE =
   /^[^\s@,;:<>()[\]\\"]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
 export function isEmailLike(s: string): boolean {
-  return s.length > 0 && s.length <= QUOTE_LIMITS.email && EMAIL_RE.test(s);
+  if (!(s.length > 0 && s.length <= QUOTE_LIMITS.email && EMAIL_RE.test(s))) return false;
+  // 로컬파트의 점 — 맨 앞·맨 뒤·연달아는 실제 메일 서버가 받지 않는다(따옴표 없는 형식 기준)
+  const local = s.slice(0, s.lastIndexOf("@"));
+  return !local.startsWith(".") && !local.endsWith(".") && !local.includes("..");
 }
 
 /**

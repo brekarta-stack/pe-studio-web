@@ -2039,8 +2039,9 @@ export default function QuoteForm() {
                   </label>
                   <input
                     id="email"
-                    type="email"
-                    maxLength={QUOTE_LIMITS.email}
+                    // type="email" 이면 브라우저가 "홍길동 <a@b.com>" 같은 붙여넣기를 먼저 막아
+                    // 아래 정리 규칙까지 오지 못한다. 길이도 자르지 않는다 — 잘린 주소는 남의 주소다.
+                    type="text"
                     autoComplete="email"
                     inputMode="email"
                     placeholder="example@company.com"

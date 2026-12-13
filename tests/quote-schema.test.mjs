@@ -356,3 +356,16 @@ test("절삭 기록은 실제로 상한을 넘었을 때만 남는다 — 공백
   const r = ok(submission({ notes: "가".repeat(600) + " ".repeat(3600) }));
   assert.deepEqual(r.dropped, [], `공백 정리를 절삭으로 기록했다: ${r.dropped.join(", ")}`);
 });
+
+test("이미 유효한 주소는 바꾸지 않는다 — 앞 따옴표를 떼면 다른 사서함이다", () => {
+  assert.equal(normalizeEmail("'alice@example.com"), "'alice@example.com");
+  assert.equal(normalizeEmail('"alice@example.com"'), "alice@example.com", "감싼 쌍은 걷는다");
+  assert.equal(normalizeEmail("(alice@example.com)."), "alice@example.com");
+});
+
+test("로컬파트 점이 어긋난 주소는 회신할 수 없어 거른다", () => {
+  for (const bad of ["a..b@example.com", ".a@example.com", "a.@example.com"]) {
+    assert.equal(isEmailLike(bad), false, bad);
+  }
+  assert.equal(isEmailLike("a.b@example.com"), true);
+});

@@ -16,9 +16,10 @@ const T0 = 1_700_000_000_000; // 고정 기준시각 (Date.now 에 의존하지 
 
 test("실패한 시도는 한도를 깎지 않는다 — 이 폼이 겪은 바로 그 사고", () => {
   const rl = createRateLimiter(OPTS);
-  // 20번 연속 실패(= allow 만 하고 recordAccepted 없음)해도 계속 받아준다
+  // 20번 연속 실패(= allow 뒤 release)해도 계속 받아준다
   for (let i = 0; i < 20; i++) {
     assert.equal(rl.allow("1.1.1.1", T0), true, `${i + 1}번째 시도에서 막혔다`);
+    rl.release("1.1.1.1", T0);
   }
 });
 
@@ -26,14 +27,17 @@ test("접수 성공 5건을 넘으면 막는다 — 중복 제출 방지", () =>
   const rl = createRateLimiter(OPTS);
   for (let i = 0; i < 5; i++) {
     assert.equal(rl.allow("2.2.2.2", T0), true);
-    rl.recordAccepted("2.2.2.2", T0);
   }
   assert.equal(rl.allow("2.2.2.2", T0), false, "6번째 접수는 막혀야 한다");
 });
 
 test("총 요청 상한이 남용을 막는다", () => {
   const rl = createRateLimiter(OPTS);
-  for (let i = 0; i < 60; i++) assert.equal(rl.allow("3.3.3.3", T0), true);
+  // 실패한 시도(자리를 돌려줌)만 계속 들어와도 총량에서 막힌다
+  for (let i = 0; i < 60; i++) {
+    assert.equal(rl.allow("3.3.3.3", T0), true);
+    rl.release("3.3.3.3", T0);
+  }
   assert.equal(rl.allow("3.3.3.3", T0), false, "61번째부터는 막혀야 한다");
 });
 
@@ -41,7 +45,6 @@ test("창이 지나면 초기화된다", () => {
   const rl = createRateLimiter(OPTS);
   for (let i = 0; i < 5; i++) {
     rl.allow("4.4.4.4", T0);
-    rl.recordAccepted("4.4.4.4", T0);
   }
   assert.equal(rl.allow("4.4.4.4", T0), false);
   assert.equal(rl.allow("4.4.4.4", T0 + 60_001), true, "다음 창에서는 다시 받아야 한다");
@@ -51,7 +54,6 @@ test("IP 마다 따로 센다", () => {
   const rl = createRateLimiter(OPTS);
   for (let i = 0; i < 5; i++) {
     rl.allow("5.5.5.5", T0);
-    rl.recordAccepted("5.5.5.5", T0);
   }
   assert.equal(rl.allow("5.5.5.5", T0), false);
   assert.equal(rl.allow("6.6.6.6", T0), true, "다른 IP 까지 막으면 안 된다");
@@ -72,4 +74,13 @@ test("peek 은 살아 있는 창만 보여준다", () => {
   assert.equal(rl.peek("7.7.7.7", T0).total, 1);
   assert.equal(rl.peek("7.7.7.7", T0 + 60_001), null);
   assert.equal(rl.peek("없는아이피", T0), null);
+});
+
+test("동시에 들어온 요청도 접수 한도를 넘지 못한다 — 자리를 먼저 잡는다", () => {
+  const rl = createRateLimiter(OPTS);
+  // 저장이 끝나기 전(= release 도 없이) 6건이 한꺼번에 들어온다
+  const results = Array.from({ length: 6 }, () => rl.allow("8.8.8.8", T0));
+  assert.deepEqual(results, [true, true, true, true, true, false]);
+  rl.release("8.8.8.8", T0); // 한 건이 실패하면 자리가 돌아온다
+  assert.equal(rl.allow("8.8.8.8", T0), true);
 });
