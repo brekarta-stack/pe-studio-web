@@ -77,8 +77,11 @@ export const QUOTE_LIMITS = {
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 /** 제어문자 — 개행(\n)·탭(\t)·복귀(\r)만 남긴다 */
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-/** 제로폭 문자 — 웹/한글 문서에서 복사할 때 딸려온다 */
-const ZERO_WIDTH = /[\u200B-\u200D\uFEFF]/g;
+/** 제로폭 공백·BOM — 웹/한글 문서에서 복사할 때 딸려온다.
+ *  결합 문자(ZWJ U+200D · ZWNJ U+200C)는 글에서는 남긴다 — 가족 이모지 같은 글자를 이룬다 */
+const ZERO_WIDTH = /[\u200B\uFEFF]/g;
+/** 이메일에는 어떤 제로폭 문자도 있을 수 없다 */
+const ZERO_WIDTH_ALL = /[\u200B-\u200D\uFEFF]/g;
 
 function toText(v: unknown): string {
   if (typeof v === "string") return v;
@@ -142,7 +145,7 @@ export function normalizeEmail(raw: unknown): string {
   let s = toText(raw)
     .replace(CONTROL_CHARS, "")
     .replace(LONE_SURROGATE, "")
-    .replace(ZERO_WIDTH, "")
+    .replace(ZERO_WIDTH_ALL, "")
     .replace(/\u00A0/g, " ")
     .trim();
 
@@ -184,8 +187,11 @@ const EMAIL_RE =
 export function isEmailLike(s: string): boolean {
   if (!(s.length > 0 && s.length <= QUOTE_LIMITS.email && EMAIL_RE.test(s))) return false;
   // 로컬파트의 점 — 맨 앞·맨 뒤·연달아는 실제 메일 서버가 받지 않는다(따옴표 없는 형식 기준)
-  const local = s.slice(0, s.lastIndexOf("@"));
-  return !local.startsWith(".") && !local.endsWith(".") && !local.includes("..");
+  const at = s.lastIndexOf("@");
+  const local = s.slice(0, at);
+  // 최상위 도메인이 숫자뿐이면(user@example.123) 메일을 받을 수 없다
+  const tld = s.slice(s.lastIndexOf(".") + 1);
+  return !local.startsWith(".") && !local.endsWith(".") && !local.includes("..") && /[A-Za-z]/.test(tld);
 }
 
 /**
@@ -201,18 +207,23 @@ export function isEmailLike(s: string): boolean {
  * 그 링크가 운영자 알림 메일에 "참고 자료 · 열기" 로 렌더됐다 — 인증 없는 폼이라
  * 누구나 심을 수 있는 피싱 경로였다.
  */
-const PUBLIC_STORAGE_PREFIX = (() => {
+const PUBLIC_STORAGE_PREFIXES: string[] = (() => {
   const fallback = "https://syrfoqwvsciicfbeemqv.supabase.co";
   /* 이 모듈은 폼(클라이언트)도 import 한다. 브라우저 번들에서 process 가 없을 수 있으므로
-     간접 참조로 읽는다 — 값이 없으면 알려진 호스트로 떨어진다(첨부 검증은 서버에서만 쓴다). */
+     간접 참조로 읽는다 — 값이 없으면 알려진 호스트로 떨어진다(첨부 검증은 서버에서만 쓴다).
+     업로드 라우트는 서버용 SUPABASE_URL 로 링크를 만들므로 그 호스트를 반드시 포함한다. */
   const env: Record<string, string | undefined> | undefined =
     typeof process !== "undefined" ? process.env : undefined;
-  const url = env?.NEXT_PUBLIC_SUPABASE_URL || env?.SUPABASE_URL || fallback;
-  try {
-    return `https://${new URL(url).host}/storage/v1/object/public/`;
-  } catch {
-    return `${fallback}/storage/v1/object/public/`;
+  const hosts = new Set<string>();
+  for (const url of [env?.SUPABASE_URL, env?.NEXT_PUBLIC_SUPABASE_URL, fallback]) {
+    if (!url) continue;
+    try {
+      hosts.add(new URL(url).host);
+    } catch {
+      /* 잘못된 값은 건너뛴다 */
+    }
   }
+  return [...hosts].map((h) => `https://${h}/storage/v1/object/public/`);
 })();
 
 /** URL 에 들어와서는 안 되는 문자 — 메일·어드민에서 href 속성으로 렌더된다 */
@@ -222,7 +233,7 @@ export function safeFileUrl(v: unknown): string {
   /* 상한보다 1자 더 읽어 "잘렸는지"를 판별한다 — 잘린 URL 은 깨진 링크라 담을 이유가 없다 */
   const s = cleanText(v, QUOTE_LIMITS.url + 1);
   if (!s || s.length > QUOTE_LIMITS.url) return "";
-  if (!s.startsWith(PUBLIC_STORAGE_PREFIX)) return "";
+  if (!PUBLIC_STORAGE_PREFIXES.some((p) => s.startsWith(p))) return "";
   if (UNSAFE_URL_CHARS.test(s)) return "";
   return s;
 }

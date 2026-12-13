@@ -103,8 +103,8 @@ test("입력 거절과 절삭은 로그에 남는다", () => {
 
 test("레이트 리밋은 접수 자리를 먼저 잡고, 접수가 아니면 돌려준다", () => {
   // 규칙 자체의 검증은 tests/rate-limit.test.mjs — 여기서는 배선만 확인한다
-  assert.ok(route.includes("quoteRate.allow(ip)"), "요청 한도를 확인해야 한다");
-  assert.match(route, /finally \{\s*if \(res\?\.status !== 201\) quoteRate\.release\(ip\);/);
+  assert.ok(route.includes("const slot = quoteRate.allow(ip);"), "요청 한도를 확인해야 한다");
+  assert.match(route, /finally \{\s*if \(res\?\.status !== 201\) quoteRate\.release\(slot\);/);
 });
 
 test("한 줄 필드는 개행을 접고, 요구사항만 줄바꿈을 살린다", () => {

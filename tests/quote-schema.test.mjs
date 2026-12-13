@@ -369,3 +369,14 @@ test("로컬파트 점이 어긋난 주소는 회신할 수 없어 거른다", (
   }
   assert.equal(isEmailLike("a.b@example.com"), true);
 });
+
+test("숫자뿐인 최상위 도메인은 회신할 수 없다", () => {
+  assert.equal(isEmailLike("user@example.123"), false);
+});
+
+test("글에서는 결합 문자(ZWJ)를 남기고, 이메일에서는 지운다", () => {
+  const family = "👨‍👩‍👧";
+  assert.equal(cleanText(`가족 ${family}`, 100), `가족 ${family}`);
+  assert.equal(cleanText("a​b﻿", 100), "ab");
+  assert.equal(normalizeEmail("a‍@b.com"), "a@b.com");
+});

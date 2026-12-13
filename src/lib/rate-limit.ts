@@ -40,11 +40,18 @@ export interface RateLimiterOptions {
   maxEntries?: number;
 }
 
+/** allow 가 잡아 준 접수 자리. 실패하면 이걸로 돌려준다 */
+export interface RateSlot {
+  ip: string;
+  /** 자리를 잡은 창 — 그 사이 창이 바뀌었으면 새 창의 건수를 줄이면 안 된다 */
+  window: RateWindow;
+}
+
 export interface RateLimiter {
-  /** 요청을 받아도 되는가. 총 요청 수가 1 오르고, 받으면 접수 자리 하나를 잡는다 */
-  allow(ip: string, now?: number): boolean;
+  /** 요청을 받아도 되는가. 총 요청 수가 1 오르고, 받으면 접수 자리 하나를 잡아 돌려준다 */
+  allow(ip: string, now?: number): RateSlot | null;
   /** 접수에 실패한 요청의 자리를 돌려준다 — 실패한 시도는 한도를 깎지 않는다 */
-  release(ip: string, now?: number): void;
+  release(slot: RateSlot): void;
   /** 현재 창 상태 (테스트·진단용) */
   peek(ip: string, now?: number): RateWindow | null;
   /** 보관 중인 IP 수 (테스트·진단용) */
@@ -73,13 +80,13 @@ export function createRateLimiter(opts: RateLimiterOptions): RateLimiter {
     allow(ip, now = Date.now()) {
       const w = currentWindow(ip, now);
       w.total++;
-      if (w.total > totalLimit || w.accepted >= acceptLimit) return false;
+      if (w.total > totalLimit || w.accepted >= acceptLimit) return null;
       w.accepted++;
-      return true;
+      return { ip, window: w };
     },
-    release(ip, now = Date.now()) {
-      const w = windows.get(ip);
-      if (w && now <= w.reset && w.accepted > 0) w.accepted--;
+    release(slot) {
+      // 창이 바뀌었으면 옛 창 객체는 맵에서 빠져 있다 — 줄여도 새 창에는 영향이 없다
+      if (slot.window.accepted > 0) slot.window.accepted--;
     },
     peek(ip, now = Date.now()) {
       const w = windows.get(ip);

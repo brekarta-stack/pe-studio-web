@@ -254,7 +254,8 @@ export const maxDuration = 60;
 export async function POST(request: Request) {
   /* 레이트 리밋 — 접수 자리를 먼저 잡고, 접수(201)가 아니면 돌려준다 */
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  if (!quoteRate.allow(ip)) {
+  const slot = quoteRate.allow(ip);
+  if (!slot) {
     return NextResponse.json({ error: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." }, { status: 429 });
   }
   let res: Response | undefined;
@@ -262,7 +263,7 @@ export async function POST(request: Request) {
     res = await acceptQuote(request);
     return res;
   } finally {
-    if (res?.status !== 201) quoteRate.release(ip);
+    if (res?.status !== 201) quoteRate.release(slot);
   }
 }
 
