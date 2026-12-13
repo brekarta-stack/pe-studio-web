@@ -389,7 +389,7 @@ test("CLI: CSV 를 읽어 표준출력에 본문 한 줄, 표준오류에 보고
 
   // 못 읽는 날짜가 있으면 종료 코드 3 — 본문은 끝까지 나온다
   const csv2 = path.join(dir, "bad-date.csv");
-  const rows2 = [...Array.from({ length: 60 }, (_, i) => lead({ "기관·기업명": `종이상회${i}` })), lead({ 발굴일: "11/30/26" })];
+  const rows2 = [...Array.from({ length: 60 }, (_, i) => lead({ "기관·기업명": `종이상회${i}` })), lead({ 발굴일: "11/30/26", "최근 갱신일": "11/30/26" })];
   writeFileSync(csv2, [SHEET_COLUMNS.map(q).join(","), ...rows2.map((r) => SHEET_COLUMNS.map((c) => q(r[c])).join(","))].join("\n"));
   const r3 = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", SCRIPT, csv2, "--week", "2026-W49"], { encoding: "utf8" });
   assert.equal(r3.status, 3);
