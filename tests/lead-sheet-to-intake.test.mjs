@@ -264,6 +264,29 @@ test("한 주에 실행일이 둘이면 실행일마다 본문 하나", () => {
   bodies.forEach(assertServerAccepts);
 });
 
+test("같은 주 월요일 발굴·수요일 갱신 행은 두 실행일 모두에 들어가고, 기관은 한 번만 센다", () => {
+  const rows = [lead({ 발굴일: "2026-11-30", "최근 갱신일": "2026-12-02", "신호 요약": "첫 신호; [2026-12-02] 새 신호" })];
+  const { bodies, report } = buildIntakeBodies(table(rows), { file: "x.xlsx", week: "2026-W49" });
+  assert.deepEqual(report.runDates, ["2026-11-30", "2026-12-02"]);
+  assert.equal(report.weekRows, 2);
+  assert.equal(report.converted, 2);
+  assert.equal(report.orgs, 1);
+  assert.equal(bodies.length, 2);
+  bodies.forEach(assertServerAccepts);
+  const upd = sheetToLeads(bodies[1].sheet);
+  assert.equal(upd.ok && upd.value.updatedRows, 1);
+});
+
+test("한 기관이 한 실행일에 100행을 넘으면 본문을 만들지 않고 멈춘다", () => {
+  const rows = Array.from({ length: 101 }, () => lead({ "기관·기업명": "문경시" }));
+  assert.throws(() => buildIntakeBodies(table(rows), { file: "x", week: "2026-W49" }), /상한 100행/);
+});
+
+test("1904 날짜 체계 통합 문서는 거절한다", () => {
+  const z = zip([["xl/workbook.xml", `<workbook><workbookPr date1904="1"/><sheets/></workbook>`]]);
+  assert.throws(() => readXlsx(z), /1904/);
+});
+
 test("꼭 있어야 할 머리글이 없으면 멈춘다", () => {
   const headers = SHEET_COLUMNS.filter((c) => c !== "기관·기업명");
   assert.throws(() => buildIntakeBodies(table([lead()], headers), { file: "x", week: "2026-W49" }), /기관·기업명/);
@@ -297,6 +320,16 @@ test("CLI: CSV 를 읽어 표준출력에 본문 한 줄, 표준오류에 보고
   assert.equal(r2.stdout, "");
   assert.equal(readFileSync(out, "utf8"), r1.stdout);
   assert.ok(existsSync(path.join(dir, "rep.json")));
+
+  // 이미 있는 출력 이름(지난 실행의 번호 붙은 본문 포함)이나 입력 파일로는 쓰지 않는다
+  const before = readFileSync(out, "utf8");
+  assert.equal(run("--week", "2026-W48", "--out", out).status, 1);
+  assert.equal(readFileSync(out, "utf8"), before);
+  writeFileSync(path.join(dir, "fresh-2.json"), "old");
+  assert.equal(run("--week", "2026-W49", "--out", path.join(dir, "fresh.json")).status, 1);
+  assert.equal(run("--week", "2026-W49", "--out", csv).status, 1);
+  assert.equal(run("--week", "2026-W49", "--report", csv).status, 1);
+  assert.ok(readFileSync(csv, "utf8").startsWith('"발굴일"'));
 
   assert.equal(run().status, 2);
   assert.equal(run("--week", "2026-W49", "--date", "2026-11-30").status, 2);

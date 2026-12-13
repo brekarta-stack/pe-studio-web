@@ -20,7 +20,7 @@
  *
  * 운영 입구를 부르지 않는다. 보내는 일은 사람 확인 뒤 scripts/import-outreach.mjs 처럼 따로 한다.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -28,7 +28,6 @@ import { pathToFileURL } from "node:url";
 
 import { sheetToLeads, classifyRow, dateOnly, SHEET_COLUMNS, MAX_SHEET_ROWS } from "../src/lib/papertoy-leads.ts";
 import { validateLead, planIntake } from "../src/lib/outreach-intake.ts";
-import { normalizeOrgKey } from "../src/lib/lead-activity-types.ts";
 
 const LEADS_SHEET = "Leads";
 const ORG_COL = "기관·기업명";
@@ -106,6 +105,10 @@ function colIndex(ref) {
 export function readXlsx(buf, sheetName = LEADS_SHEET) {
   const get = unzip(buf);
   const workbook = get("xl/workbook.xml") ?? "";
+  // 1904 날짜 체계면 날짜 일련번호가 1462일 어긋난다 — 조용히 다른 주를 고르지 않게 거절한다
+  if (/<workbookPr\b[^>]*\sdate1904="(?:1|true)"/.test(workbook)) {
+    throw new Error("1904 날짜 체계 통합 문서는 지원하지 않습니다. CSV 로 내보내 주세요.");
+  }
   const rels = get("xl/_rels/workbook.xml.rels") ?? "";
   const shared = [...(get("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => joinT(m[1]));
 
@@ -254,29 +257,31 @@ export function buildIntakeBodies(table, opts) {
       const v = String(cells[i] ?? "");
       obj[col] = DATE_COLS.includes(col) ? toDateOnly(v) || v.trim() : v;
     }
-    const runDate = DATE_COLS.map((c) => obj[c]).find((d) => inRange(d) && classifyRow(obj, d));
-    if (!runDate) continue;
-    if (!byRunDate.has(runDate)) byRunDate.set(runDate, []);
-    byRunDate.get(runDate).push({ rowNum, cells, obj });
+    // 같은 주 월요일 발굴·수요일 갱신이면 두 실행일 모두에 넣는다 — 실행일마다 활동 기록 한 줄
+    for (const runDate of new Set(DATE_COLS.map((c) => obj[c]))) {
+      if (!inRange(runDate) || !classifyRow(obj, runDate)) continue;
+      if (!byRunDate.has(runDate)) byRunDate.set(runDate, []);
+      byRunDate.get(runDate).push({ rowNum, cells, obj });
+    }
   }
 
   const runDates = [...byRunDate.keys()].sort();
   const dropped = [];
   const bodies = [];
+  const orgs = new Set();
   let weekRows = 0;
-  let orgs = 0;
   for (const runDate of runDates) {
     const rows = byRunDate.get(runDate);
     weekRows += rows.length;
     const ok = [];
     for (const r of rows) {
-      const reason = checkRow(r.obj, runDate);
-      if (!reason) ok.push(r);
-      else dropped.push({ row: r.rowNum, rowKey: rowKey(table.sheet, r.cells), org: r.obj[ORG_COL]?.trim() ?? "", reason });
+      const c = checkRow(r.obj, runDate);
+      if (c.orgKey) ok.push({ ...r, orgKey: c.orgKey });
+      else dropped.push({ row: r.rowNum, runDate, rowKey: rowKey(table.sheet, r.cells), org: r.obj[ORG_COL]?.trim() ?? "", reason: c.reason });
     }
-    const groups = Map.groupBy(ok, (r) => normalizeOrgKey(r.obj[ORG_COL]));
-    orgs += groups.size;
-    for (const chunk of chunkGroups(groups, MAX_SHEET_ROWS)) {
+    const groups = Map.groupBy(ok, (r) => r.orgKey);
+    for (const k of groups.keys()) orgs.add(k);
+    for (const chunk of chunkGroups(groups, MAX_SHEET_ROWS, runDate)) {
       bodies.push({ sheet: { runDate, file: opts.file, rows: chunk.map((r) => r.obj) } });
     }
   }
@@ -292,30 +297,32 @@ export function buildIntakeBodies(table, opts) {
       weekRows,
       converted: weekRows - dropped.length,
       dropped,
-      orgs,
+      orgs: orgs.size,
       bodies: bodies.length,
       missingColumns: missing,
     },
   };
 }
 
-/** 서버가 그 행을 받아 리드로 만들 수 있는지 — 같은 코드로 돌린다. 문제면 사유, 아니면 "" */
+/** 서버가 그 행을 받아 리드로 만들 수 있는지 — 같은 코드로 돌린다. 통과면 서버가 쓸 기관 키, 아니면 사유 */
 function checkRow(obj, runDate) {
   const conv = sheetToLeads({ runDate, rows: [obj] });
-  if (!conv.ok) return conv.error;
+  if (!conv.ok) return { reason: conv.error };
   const s = conv.value;
-  if (s.errors.length > 0) return s.errors[0].replace(/^#\d+: /, "");
+  if (s.errors.length > 0) return { reason: s.errors[0].replace(/^#\d+: /, "") };
   const v = validateLead(s.leads[0]);
-  if (!v.ok) return v.error;
-  if (planIntake([v.lead], [])[0].kind === "skip") return "기관명을 정규화할 수 없음";
-  return "";
+  if (!v.ok) return { reason: v.error };
+  const plan = planIntake([v.lead], [])[0];
+  if (plan.kind === "skip") return { reason: "기관명을 정규화할 수 없음" };
+  return { orgKey: plan.orgKey };
 }
 
 /** 기관 묶음을 100행씩 담되 한 기관은 한 본문에 둔다 — 다른 요청에 갈라지면 뒤 요청의 행이 「이미 들어감」으로 빠진다 */
-function chunkGroups(groups, max) {
+function chunkGroups(groups, max, runDate) {
   const chunks = [];
   let cur = [];
-  for (const g of groups.values()) {
+  for (const [key, g] of groups) {
+    if (g.length > max) throw new Error(`${runDate} 에 한 기관(${key}) 행이 ${g.length}개라 한 요청 상한 ${max}행을 넘습니다.`);
     if (cur.length > 0 && cur.length + g.length > max) {
       chunks.push(cur);
       cur = [];
@@ -333,6 +340,10 @@ export function readTable(file) {
 }
 
 /* ── CLI ───────────────────────────────────────────────────── */
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function usage(msg) {
   if (msg) console.error(`오류: ${msg}\n`);
@@ -367,10 +378,26 @@ function main(argv) {
   if (o.out) {
     const ext = path.extname(o.out);
     const base = o.out.slice(0, o.out.length - ext.length);
-    lines.forEach((l, i) => writeFileSync(i === 0 ? o.out : `${base}-${i + 1}${ext}`, `${l}\n`));
+    const targets = lines.map((_, i) => (i === 0 ? o.out : `${base}-${i + 1}${ext}`));
+    // 원본을 덮거나, 지난 실행의 본문(번호 붙은 것 포함)이 이번 결과처럼 남지 않게 — 새 이름만 받는다
+    const dir = path.dirname(path.resolve(o.out));
+    const stale = new RegExp(`^${escapeRe(path.basename(base))}(-\\d+)?${escapeRe(ext)}$`);
+    const taken = existsSync(dir) ? readdirSync(dir).filter((f) => stale.test(f)) : [];
+    const clash = [o.input, o.report].filter(Boolean).map((f) => path.resolve(f)).filter((f) => targets.map((t) => path.resolve(t)).includes(f) || f === path.resolve(o.out));
+    if (taken.length > 0 || clash.length > 0) {
+      console.error(`오류: 출력 파일 이름이 이미 쓰였거나 입력·보고 파일과 겹칩니다: ${[...taken, ...clash].join(", ")} — 새 이름을 주세요.`);
+      process.exit(1);
+    }
+    lines.forEach((l, i) => writeFileSync(targets[i], `${l}\n`));
   } else if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
   const rep = JSON.stringify(report, null, 2);
-  if (o.report) writeFileSync(o.report, `${rep}\n`);
+  if (o.report) {
+    if (path.resolve(o.report) === path.resolve(o.input)) {
+      console.error("오류: 보고 파일이 입력 파일과 같습니다.");
+      process.exit(1);
+    }
+    writeFileSync(o.report, `${rep}\n`);
+  }
   console.error(rep);
 }
 
