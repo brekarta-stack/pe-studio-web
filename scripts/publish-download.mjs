@@ -16,9 +16,12 @@
  *   R2_SECRET_ACCESS_KEY  R2 API 토큰의 Secret Access Key
  *   CF_API_TOKEN          버킷 생성·공개 설정용 Cloudflare API 토큰
  *                         (권한: Workers R2 Storage — Edit)
+ *   R2_PUBLIC_BASE        (운영용, 선택) 버킷에 연결한 사용자 도메인. 예: https://dl.papercraft.kr
+ *                         없으면 r2.dev 주소를 쓴다 — Cloudflare 가 시험용으로만 권하고
+ *                         요청·처리량 제한을 거는 주소라 운영에는 사용자 도메인을 쓴다.
  *
  * 사용:
- *   node scripts/publish-download.mjs <zip 경로> <버전>
+ *   node scripts/publish-download.mjs <zip 경로> <버전> [--replace]
  *   예: node scripts/publish-download.mjs ~/Downloads/PapercraftStudio-windows-x64.zip 1.3
  *
  * 버전은 필수다 — 기본값을 두면 인자를 빠뜨렸을 때 현재 라이브 파일을 조용히
@@ -37,7 +40,10 @@ const {
   CF_API_TOKEN,
 } = process.env;
 
-const [, , zipPath, versionArg] = process.argv;
+const args = process.argv.slice(2);
+const REPLACE = args.includes("--replace");
+const [zipPath, versionArg] = args.filter((a) => a !== "--replace");
+const R2_PUBLIC_BASE = process.env.R2_PUBLIC_BASE?.trim().replace(/\/+$/, "");
 
 function die(msg) {
   console.error(`✗ ${msg}`);
@@ -54,6 +60,8 @@ for (const [k, v] of Object.entries({ R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET
 const version = versionArg;
 const fileName = basename(zipPath);
 const key = `downloads/v${version}/${fileName}`;
+/** 서명용 경로와 공개 주소가 같은 인코딩을 쓰도록 한 번만 만든다 (`#`·공백·한글). */
+const encodedKey = key.split("/").map((seg) => encodeURIComponent(seg)).join("/");
 const size = statSync(zipPath).size;
 
 /** Cloudflare REST API 호출 (버킷 생성·공개 도메인 토글) */
@@ -74,7 +82,7 @@ async function cf(path, init = {}) {
  * AWS SigV4 로 R2 S3 엔드포인트에 PUT. aws-sdk 를 새로 의존성에 넣지 않으려고
  * 직접 서명한다 — 이 스크립트가 쓰는 건 PUT 하나뿐이다.
  */
-async function putObject(body) {
+async function s3(method, body = Buffer.alloc(0)) {
   const host = `${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
@@ -84,10 +92,7 @@ async function putObject(body) {
   const payloadHash = createHash("sha256").update(body).digest("hex");
   // SigV4 canonical URI 는 경로 세그먼트를 인코딩한 값이어야 한다.
   // 지금 파일명은 ASCII 지만, 공백·한글이 섞인 순간 서명 불일치로 조용히 403 이 난다.
-  const canonicalUri = `/${BUCKET}/${key}`
-    .split("/")
-    .map((seg) => encodeURIComponent(seg))
-    .join("/");
+  const canonicalUri = `/${BUCKET}/${encodedKey}`;
 
   const canonicalHeaders =
     `host:${host}\n` +
@@ -95,7 +100,7 @@ async function putObject(body) {
     `x-amz-date:${amzDate}\n`;
   const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
   const canonicalRequest = [
-    "PUT",
+    method,
     canonicalUri,
     "",
     canonicalHeaders,
@@ -119,17 +124,18 @@ async function putObject(body) {
   const signature = createHmac("sha256", signingKey).update(stringToSign).digest("hex");
 
   const res = await fetch(`https://${host}${canonicalUri}`, {
-    method: "PUT",
+    method,
     headers: {
       Authorization:
         `AWS4-HMAC-SHA256 Credential=${R2_ACCESS_KEY_ID}/${scope}, ` +
         `SignedHeaders=${signedHeaders}, Signature=${signature}`,
       "x-amz-date": amzDate,
       "x-amz-content-sha256": payloadHash,
-      "Content-Type": "application/zip",
-      "Content-Length": String(body.length),
+      ...(method === "PUT"
+        ? { "Content-Type": "application/zip", "Content-Length": String(body.length) }
+        : {}),
     },
-    body,
+    body: method === "PUT" ? body : undefined,
   });
   return res;
 }
@@ -146,24 +152,36 @@ if (created.ok) console.log("✓ 버킷 생성");
 else if (JSON.stringify(created.body).includes("already exists")) console.log("· 버킷 이미 있음");
 else die(`버킷 생성 실패 (${created.status}): ${JSON.stringify(created.body)}`);
 
-// 2. 업로드
+// 2. 같은 주소에 이미 파일이 있으면 멈춘다 — 배포 중인 파일을 검증 전에 갈아 끼우면
+//    잘못 고른 파일이 바로 사용자에게 나가고 되돌릴 수 없다. 교체는 --replace 로만.
+const existing = await s3("HEAD");
+if (existing.ok && !REPLACE) {
+  die(`r2://${BUCKET}/${key} 에 이미 파일이 있습니다. 새 버전 번호를 쓰거나, 정말 교체하려면 --replace 를 붙이세요.`);
+}
+
+// 3. 업로드
 const buf = readFileSync(zipPath);
-const put = await putObject(buf);
+const put = await s3("PUT", buf);
 if (!put.ok) die(`업로드 실패 (${put.status}): ${await put.text()}`);
 console.log("✓ 업로드");
 
-// 3. 익명 접근용 r2.dev 공개 도메인 활성화
-const pub = await cf(`/r2/buckets/${BUCKET}/domains/managed`, {
-  method: "PUT",
-  body: JSON.stringify({ enabled: true }),
-});
-if (!pub.ok) die(`공개 설정 실패 (${pub.status}): ${JSON.stringify(pub.body)}`);
-const domain = pub.body?.result?.domain;
-if (!domain) die(`공개 도메인을 받지 못했습니다: ${JSON.stringify(pub.body)}`);
-const url = `https://${domain}/${key}`;
+// 4. 공개 주소 — 사용자 도메인이 있으면 그것, 없으면 r2.dev(시험용)
+let base = R2_PUBLIC_BASE;
+if (!base) {
+  const pub = await cf(`/r2/buckets/${BUCKET}/domains/managed`, {
+    method: "PUT",
+    body: JSON.stringify({ enabled: true }),
+  });
+  if (!pub.ok) die(`공개 설정 실패 (${pub.status}): ${JSON.stringify(pub.body)}`);
+  const domain = pub.body?.result?.domain;
+  if (!domain) die(`공개 도메인을 받지 못했습니다: ${JSON.stringify(pub.body)}`);
+  base = `https://${domain}`;
+  console.log("! r2.dev 는 시험용 주소입니다 — 운영에는 R2_PUBLIC_BASE(사용자 도메인)를 쓰세요.");
+}
+const url = `${base}/${encodedKey}`;
 console.log(`✓ 공개   ${url}`);
 
-// 4. 익명 다운로드 검증 — 자격증명 없이 실제로 받아지는지.
+// 5. 익명 다운로드 검증 — 자격증명 없이 실제로 받아지는지.
 //    8월 사고(로그인 상태에선 보이는데 익명은 404)가 정확히 이 검증의 부재였다.
 //    공개 설정 전파에 시간이 걸려 몇 번 재시도한다.
 let verified = false;

@@ -140,6 +140,11 @@ test("다운로드 리다이렉트가 크롤러에 노출되지 않는다", () =
 /**
  * 생존 확인 — 실제 파일이 지금 받아지는가. 이 테스트가 붉어지면 배포 파일이 죽었다.
  *
+ * 외부 서비스 상태라 일반 검사(npm test·PR 검사)에서는 돌리지 않는다 — 호스팅이 죽으면
+ * 관련 없는 PR 까지 붉어지고, CI 에는 운영 환경변수가 없어 엉뚱한 주소를 본다.
+ * `npm run check:download` 로 따로 돌린다. 운영 고정 링크 자체를 보려면
+ * DOWNLOAD_CHECK_URL=https://www.papercraft.kr/download/app 을 함께 준다.
+ *
  * 네트워크 오류를 전부 skip 으로 삼키면 "버킷이 통째로 사라져 DNS 가 안 풀리는"
  * 경우까지 조용히 넘어간다. 그래서 인터넷 자체가 되는지 먼저 재 보고,
  * 인터넷은 되는데 이 URL 만 안 되면 실패로 판정한다.
@@ -156,12 +161,13 @@ async function online() {
   }
 }
 
-test("배포 파일 URL 이 살아 있다", async (t) => {
-  const url = fileUrl();
-  if (url.includes("REPLACE_ME")) {
-    t.skip("배포 파일 호스팅이 아직 설정되지 않았습니다 (DOWNLOAD_FILE_URL 미지정)");
-    return;
-  }
+const LIVE = process.env.CHECK_DOWNLOAD_LIVE === "1";
+
+test("배포 파일 URL 이 살아 있다", { skip: !LIVE && "CHECK_DOWNLOAD_LIVE=1 일 때만 (npm run check:download)" }, async (t) => {
+  const checkUrl = process.env.DOWNLOAD_CHECK_URL?.trim();
+  // 고정 링크가 302 할 주소와 같은 판정을 먼저 한다 — 라우트가 거부할 값이면 살아 있어도 실패다.
+  const url = checkUrl || resolveDownloadTarget(fileUrl(), SITE);
+  assert.ok(url, `고정 링크가 거부하는 주소입니다(503 이 납니다): ${fileUrl()}`);
 
   let res;
   try {
