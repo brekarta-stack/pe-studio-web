@@ -1,3 +1,4 @@
+import { resolveDownloadTarget } from "@/lib/download-target";
 import { DOWNLOAD, SITE_URL } from "@/lib/site";
 
 /**
@@ -25,23 +26,6 @@ const GUARD_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow",
 } as const;
 
-/**
- * 목적지가 실제로 쓸 수 있는 외부 주소인지 본다.
- * 자기 자신을 가리키면(환경변수 오입력) 리다이렉트 루프가 되므로 미설정으로 취급한다.
- */
-function resolveTarget(raw: string): string | null {
-  if (!raw || raw.includes("REPLACE_ME")) return null;
-  let target: URL;
-  try {
-    target = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (target.protocol !== "https:") return null;
-  if (target.host === new URL(SITE_URL).host) return null;
-  return target.toString();
-}
-
 function unavailable(withBody: boolean): Response {
   return new Response(
     withBody
@@ -64,12 +48,12 @@ function redirect(target: string): Response {
 }
 
 export async function GET(): Promise<Response> {
-  const target = resolveTarget(DOWNLOAD.url);
+  const target = resolveDownloadTarget(DOWNLOAD.url, SITE_URL);
   return target ? redirect(target) : unavailable(true);
 }
 
 /** 링크 검사기·네이버 URL 검사가 HEAD 로 찔러 본다. GET 과 같은 판정을 돌려준다. */
 export async function HEAD(): Promise<Response> {
-  const target = resolveTarget(DOWNLOAD.url);
+  const target = resolveDownloadTarget(DOWNLOAD.url, SITE_URL);
   return target ? redirect(target) : unavailable(false);
 }

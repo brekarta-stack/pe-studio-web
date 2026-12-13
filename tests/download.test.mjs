@@ -21,6 +21,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { resolveDownloadTarget } from "../src/lib/download-target.ts";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf-8");
 
@@ -46,11 +47,15 @@ function downloadField(name) {
  * 프로덕션이 실제로 쓰게 될 파일 URL.
  * site.ts 의 `process.env.DOWNLOAD_FILE_URL ?? "<fallback>"` 과 같은 우선순위로 판정한다.
  */
-function fileUrl() {
-  if (process.env.DOWNLOAD_FILE_URL) return process.env.DOWNLOAD_FILE_URL;
+function fileUrlDefault() {
   const m = /const DOWNLOAD_FILE_URL =[\s\S]*?"(https:\/\/[^"]+)"/.exec(siteSource);
   assert.ok(m, "DOWNLOAD_FILE_URL 기본값을 찾지 못했습니다");
   return m[1];
+}
+
+function fileUrl() {
+  const fromEnv = process.env.DOWNLOAD_FILE_URL?.trim();
+  return fromEnv || fileUrlDefault();
 }
 
 test("대외 링크는 고정 경로(/download/app)다 — 벤더 URL 직링크 금지", () => {
@@ -87,15 +92,35 @@ test("JSON-LD downloadUrl 도 고정 경로다 — 검색엔진 색인이 이전
   assert.match(pageSource, /downloadUrl: `\$\{SITE_URL\}\$\{DOWNLOAD\.href\}`/);
 });
 
-test("리다이렉트 라우트가 미설정 URL 을 그대로 내보내지 않는다", () => {
-  assert.match(routeSource, /REPLACE_ME/, "플레이스홀더 가드가 있어야 한다");
+const SITE = "https://www.papercraft.kr";
+const FILE = "https://pub-abc.r2.dev/downloads/v1.3/PapercraftStudio-windows-x64.zip";
+
+test("목적지 판정 — 쓸 수 있는 외부 https 주소만 통과한다", () => {
+  assert.equal(resolveDownloadTarget(FILE, SITE), FILE);
+  assert.equal(resolveDownloadTarget(`  ${FILE}\n`, SITE), FILE, "끝 줄바꿈은 걷어낸다");
+  for (const bad of [
+    "",
+    "   ",
+    "https://pub-REPLACE_ME.r2.dev/a.zip",
+    "http://pub-abc.r2.dev/a.zip",
+    "not a url",
+    "https://www.papercraft.kr/download/app",
+    "https://papercraft.kr/files/a.zip",
+    "https://actioncraft.co.kr/download/app/",
+  ]) {
+    assert.equal(resolveDownloadTarget(bad, SITE), null, bad);
+  }
+});
+
+test("라우트는 판정 결과로 302 또는 503 을 돌려준다", () => {
+  assert.match(routeSource, /resolveDownloadTarget\(DOWNLOAD\.url, SITE_URL\)/);
   assert.match(routeSource, /status:\s*503/);
   assert.match(routeSource, /status:\s*302/);
-  assert.match(
-    routeSource,
-    /Location:\s*target/,
-    "302 에 Location 이 붙지 않으면 브라우저가 아무 데도 못 간다",
-  );
+  assert.match(routeSource, /Location:\s*target/);
+});
+
+test("기본 파일 주소는 플레이스홀더가 아니다 — 배포 즉시 버튼이 503 이 되면 안 된다", () => {
+  assert.doesNotMatch(fileUrlDefault(), /REPLACE_ME/);
 });
 
 test("리다이렉트 응답이 캐시되지 않는다 — 굳으면 호스팅 이전이 안 먹는다", () => {
@@ -110,10 +135,6 @@ test("다운로드 리다이렉트가 크롤러에 노출되지 않는다", () =
   assert.match(robotsSource, /"\/download\/app"/, "robots.txt disallow 에 있어야 한다");
   assert.match(routeSource, /"X-Robots-Tag":\s*"noindex, nofollow"/);
   assert.match(pageSource, /rel="nofollow"/);
-});
-
-test("환경변수 오입력으로 자기 자신을 가리키면 리다이렉트 루프가 되지 않는다", () => {
-  assert.match(routeSource, /SITE_URL/, "자기 호스트 배제 가드가 있어야 한다");
 });
 
 /**

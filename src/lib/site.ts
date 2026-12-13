@@ -168,13 +168,16 @@ export const PAGE_META = {
 /**
  * 배포 파일의 실제 위치. 환경변수가 있으면 그쪽이 이긴다 —
  * 호스팅이 또 죽었을 때 코드 수정·리뷰 없이 Vercel 환경변수만 바꿔 되살리기 위한 비상구다.
- * 모듈 최상위라 서버 프로세스가 뜰 때(콜드 스타트) 한 번 평가된다 — 번들에 값이
- * 구워지지 않으므로 재빌드는 필요 없지만, Vercel 은 환경변수를 배포에 주입하는 구조라
- * 대시보드에서 값을 바꾼 뒤 재배포(Redeploy)를 눌러야 반영된다.
+ * 빈 값·줄바꿈만 든 값은 미설정으로 본다(대시보드 붙여넣기 끝 줄바꿈 사고가 있었다).
+ * 환경변수를 바꾼 뒤에는 재배포(Redeploy)해야 반영된다.
+ *
+ * 기본값은 지금 실제로 받아지는 파일(Vercel Blob, 2026-08-25 업로드)이다. 이 기본값이
+ * 플레이스홀더면 이 코드가 배포되는 순간 버튼이 503 이 된다. 호스팅을 R2 등으로 옮기면
+ * 환경변수로 먼저 바꾸고, 확인되면 이 기본값도 새 주소로 바꾼다.
  */
 const DOWNLOAD_FILE_URL =
-  process.env.DOWNLOAD_FILE_URL ??
-  "https://pub-REPLACE_ME.r2.dev/downloads/v1.3/PapercraftStudio-windows-x64.zip";
+  process.env.DOWNLOAD_FILE_URL?.trim() ||
+  "https://6qw2ro16ujo2hpx1.public.blob.vercel-storage.com/downloads/v1.3/PapercraftStudio-windows-x64-hWd5eEw0OMQXsANs2i29pHHKYMyv3N.zip";
 
 export const DOWNLOAD = {
   appName: "페이퍼크래프트 스튜디오",
