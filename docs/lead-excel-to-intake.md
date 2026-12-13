@@ -4,8 +4,8 @@
 `POST /api/admin/outreach/intake` 가 받는 요청 본문 JSON 을 만든다. 운영 입구는 부르지 않는다 — 보내는 일은 사람 확인 뒤 따로 한다.
 
 ```bash
-node scripts/lead-sheet-to-intake.mjs paper_toy_leads_2026-11-30.xlsx --week 2026-W49 > body.json 2> report.json
-# 실행일 하나만: --date 2026-11-30 · 파일로: --out body.json --report report.json
+node scripts/lead-sheet-to-intake.mjs paper_toy_leads_2026-11-30.xlsx --week 2026-W49 --out body-2026-W49.json --report report-2026-W49.json
+# 실행일 하나만: --date 2026-11-30 · 표준출력으로: --out 을 빼면 본문이 화면에 나온다(셸의 > 는 기존 파일을 덮으니 쓰지 않는다)
 ```
 
 - 입력: `.xlsx`(시트 `Leads`, 없으면 「기관·기업명」 머리글이 있는 첫 시트) 또는 `.csv`(첫 줄 머리글, UTF-8, 따옴표가 닫히지 않으면 멈춤).

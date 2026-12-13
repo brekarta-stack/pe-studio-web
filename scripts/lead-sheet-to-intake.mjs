@@ -258,17 +258,21 @@ export function buildIntakeBodies(table, opts) {
   const unreadableDates = [];
   for (const { rowNum, cells } of data) {
     const obj = {};
+    const dates = [];
     for (const [col, i] of cols) {
       const v = String(cells[i] ?? "");
       if (!DATE_COLS.includes(col)) obj[col] = v;
       else {
-        obj[col] = toDateOnly(v) || v.trim();
+        const d = toDateOnly(v);
+        obj[col] = d || v.trim();
+        if (d) dates.push(d);
         // 못 읽는 날짜는 그 주 판정에서 조용히 빠진다 — 「정말 0건」과 구분되게 보고한다
         if (v.trim() && !toDateOnly(v)) unreadableDates.push({ row: rowNum, column: col, value: v.trim().slice(0, 40) });
       }
     }
     // 같은 주 월요일 발굴·수요일 갱신이면 두 실행일 모두에 넣는다 — 실행일마다 활동 기록 한 줄
-    for (const runDate of new Set(DATE_COLS.map((c) => obj[c]))) {
+    // 실행일 후보는 읽힌 날짜만 — 못 읽은 원문(11월 31일 등)이 묶음 날짜가 되지 않게
+    for (const runDate of new Set(dates)) {
       if (!inRange(runDate) || !classifyRow(obj, runDate)) continue;
       if (!byRunDate.has(runDate)) byRunDate.set(runDate, []);
       byRunDate.get(runDate).push({ rowNum, cells, obj: signalAsOf(obj, runDate) });
@@ -427,7 +431,13 @@ function main(argv) {
   const made = [];
   try {
     for (const [f, text] of files) {
-      writeFileSync(f, text, { flag: "wx" });
+      try {
+        writeFileSync(f, text, { flag: "wx" });
+      } catch (e) {
+        // 이미 있던 파일(EEXIST)은 남의 것이라 지우지 않는다. 그 밖의 실패는 잘린 채 남았을 수 있으니 지운다
+        if (e?.code !== "EEXIST") made.push(f);
+        throw e;
+      }
       made.push(f);
     }
   } catch (e) {

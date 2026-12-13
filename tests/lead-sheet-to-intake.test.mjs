@@ -304,6 +304,9 @@ test("못 읽는 날짜는 행 번호·원래 값으로 보고한다", () => {
   const rows = [lead({ 발굴일: "11/30/26", "최근 갱신일": "11/30/26" })];
   const { report } = buildIntakeBodies(table(rows), { file: "x", week: "2026-W49" });
   assert.equal(report.weekRows, 0);
+  const impossible = buildIntakeBodies(table([lead({ 발굴일: "2026-11-31", "최근 갱신일": "2026-11-31" })]), { file: "x", week: "2026-W49" });
+  assert.equal(impossible.bodies.length, 0);
+  assert.equal(impossible.report.unreadableDates.length, 2);
   assert.deepEqual(report.unreadableDates, [
     { row: 2, column: "발굴일", value: "11/30/26" },
     { row: 2, column: "최근 갱신일", value: "11/30/26" },
