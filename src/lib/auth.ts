@@ -1,12 +1,15 @@
 import type { NextAuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
+import CredentialsProvider from "next-auth/providers/credentials";
+import { consumeLoginToken } from "./login-links";
 import { getAccountByEmail, touchLastLogin } from "./artist-accounts";
 import { canSignIn, normalizeEmail } from "./artist-account-types";
+import { isAdminEmail, parseAdminEmails } from "./admin-emails";
 
 /**
  * 인증 — 구글 로그인 하나로 두 종류의 사용자를 통과시킨다.
  *
- *   admin  : ADMIN_EMAIL 한 명. /admin/** 전체 권한.
+ *   admin  : ADMIN_EMAIL 에 적힌 계정(쉼표로 여러 개). /admin/** 전체 권한.
  *   artist : artist_accounts 에 승인(approved)되고 아티스트에 매칭된 계정.
  *            /artist/** 포털에서 자기 업무·정산만 본다.
  *
@@ -17,10 +20,8 @@ import { canSignIn, normalizeEmail } from "./artist-account-types";
  * 권한을 봐야 하는데, 거기서 매번 DB 를 조회하면 그 왕복이 그대로 지연이 된다.
  */
 
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
-if (!ADMIN_EMAIL) throw new Error("ADMIN_EMAIL environment variable is required");
-
-const ADMIN_EMAIL_NORMALIZED = normalizeEmail(ADMIN_EMAIL);
+const ADMIN_EMAILS = parseAdminEmails(process.env.ADMIN_EMAIL);
+if (ADMIN_EMAILS.length === 0) throw new Error("ADMIN_EMAIL environment variable is required");
 
 export type UserRole = "admin" | "artist";
 
@@ -50,7 +51,7 @@ async function resolveRole(
 > {
   const normalized = normalizeEmail(email);
   if (!normalized) return { ok: false, reason: "not_registered" };
-  if (normalized === ADMIN_EMAIL_NORMALIZED) {
+  if (isAdminEmail(normalized, ADMIN_EMAILS)) {
     return { ok: true, role: "admin", artistId: null, accountId: null };
   }
 
@@ -72,6 +73,26 @@ export const authOptions: NextAuthOptions = {
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+    }),
+    /**
+     * 이메일 로그인 링크 (docs/job-board-plan.md §5) — 구글 계정이 없는 작업자용.
+     * 여기서는 토큰을 소진해 이메일만 돌려준다. 통과 여부는 구글과 똑같이 아래 signIn 콜백
+     * (resolveRole)이 정한다. 관리자 이메일은 이 길로 들어오지 못하게 막는다 — 관리자는 구글로만.
+     */
+    CredentialsProvider({
+      id: "email-link",
+      name: "이메일 로그인 링크",
+      credentials: { token: { label: "token", type: "text" } },
+      async authorize(credentials) {
+        const email = await consumeLoginToken(String(credentials?.token ?? ""));
+        if (!email || isAdminEmail(email, ADMIN_EMAILS)) return null;
+        // 구글처럼 프로필 이름이 오지 않으므로 포털 상단 인사에 쓸 이름을 계정에서 가져온다
+        const account = await getAccountByEmail(email);
+        /* 링크를 보낸 뒤 계정이 막혔으면 여기서 null — signIn 콜백의 거부 URL(상대 경로)은
+           credentials + redirect:false 클라이언트에서 new URL() 이 던져 버튼이 멈춘다 */
+        if (!canSignIn(account)) return null;
+        return { id: email, email, name: account?.displayName || null };
+      },
     }),
   ],
   callbacks: {

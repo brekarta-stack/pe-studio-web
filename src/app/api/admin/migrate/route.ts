@@ -40,6 +40,12 @@ const ALLOWED_FILES = new Set([
   "migrations/20260806_quote_premium_assembly.sql",
   "migrations/20260807_quote_manual_option.sql",
   "migrations/20260808_blog_scheduling.sql",
+  "migrations/20260921_estimates.sql",
+  "migrations/20261013_sales_pipeline.sql",
+  "migrations/20261015_proposal_docs.sql",
+  "migrations/20261016_proposal_jobs.sql",
+  "migrations/20261013_portfolio_intake_unique.sql",
+  "migrations/20261113_job_board.sql",
 ]);
 
 const SQL_DIR = "supabase";

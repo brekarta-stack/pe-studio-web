@@ -7,9 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test \"tests/**/*.test.mjs\""
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "publish:download": "node scripts/publish-download.mjs",
+    "check:download": "CHECK_DOWNLOAD_LIVE=1 node --test tests/download.test.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.133.0",
     "@google/model-viewer": "^4.3.1",
     "@supabase/supabase-js": "^2.106.2",
     "@tailwindcss/typography": "^0.5.19",
@@ -23,6 +26,7 @@
     "@tiptap/react": "^3.23.6",
     "@tiptap/starter-kit": "^3.23.6",
     "@uiw/react-md-editor": "^4.1.1",
+    "ai": "^7.0.141",
     "marked": "^18.0.5",
     "next": "^16.3.1",
     "next-auth": "^4.24.14",
@@ -33,7 +37,9 @@
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",
     "resend": "^6.12.4",
-    "turndown": "^7.2.4"
+    "sharp": "^0.35.3",
+    "turndown": "^7.2.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",
