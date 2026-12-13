@@ -392,7 +392,8 @@ export function normalizeQuoteInput(raw: unknown): QuoteParseResult {
       purpose:      cut("purpose", o.purpose, QUOTE_LIMITS.purpose),
       customDesign: oneOf(o.customDesign, ["yes", "no"] as const),
       styleType:    oneOf(o.styleType, QUOTE_STYLES),
-      productText:  cut("productText", o.productText, QUOTE_LIMITS.productText),
+      /* 제품에 들어갈 원문이라 공백·줄바꿈을 손대지 않는다(제어문자 제거·길이 상한만) */
+      productText:  cut("productText", o.productText, QUOTE_LIMITS.productText, false),
       /* 요구사항 두 곳만 줄바꿈을 살린다 — 나머지는 한 줄로 접는다 */
       colorRequest: cut("colorRequest", o.colorRequest, QUOTE_LIMITS.colorRequest, false),
       notes:        cut("notes", o.notes, QUOTE_LIMITS.notes, false),

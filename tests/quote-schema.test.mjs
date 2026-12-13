@@ -396,3 +396,9 @@ test("전각 ＠ 로 적힌 두 번째 주소도 센다 — 하나로 정해지�
   assert.equal(isEmailLike(normalizeEmail("a＠x.com <b@y.com>")), false);
   assert.equal(normalizeEmail("홍길동 <a＠x.com>"), "a@x.com");
 });
+
+test("제품에 넣을 문구는 공백을 그대로 둔다", () => {
+  const r = normalizeQuoteInput({ product: "papercraft", name: "홍길동", email: "a@b.com", productText: "PAPER  CRAFT" });
+  assert.ok(r.ok);
+  assert.equal(r.value.productText, "PAPER  CRAFT");
+});
