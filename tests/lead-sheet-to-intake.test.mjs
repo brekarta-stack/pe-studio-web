@@ -291,6 +291,7 @@ test("실행일 뒤에 붙은 신호는 그 실행일 기록에서 뺀다", () =
   assert.equal(signalAsOf(obj, "2026-11-30")["신호 요약"], "첫 신호");
   assert.equal(signalAsOf(obj, "2026-12-02")["신호 요약"], "첫 신호; [2026-12-02] 수요일 신호");
   assert.equal(signalAsOf(obj, "2026-12-09"), obj);
+  assert.equal("출처 URL" in signalAsOf({ ...obj, "출처 URL": "https://example.com/wed" }, "2026-11-30"), false);
   const event = { "신호 요약": "[2026-12-20] 겨울 팝업 개막 예정" };
   assert.equal(signalAsOf(event, "2026-11-30"), event);
   const rows = [lead({ "최근 갱신일": "2026-12-02", "신호 요약": "첫 신호; [2026-12-02] 수요일 신호" })];
@@ -307,6 +308,8 @@ test("못 읽는 날짜는 행 번호·원래 값으로 보고한다", () => {
   const impossible = buildIntakeBodies(table([lead({ 발굴일: "2026-11-31", "최근 갱신일": "2026-11-31" })]), { file: "x", week: "2026-W49" });
   assert.equal(impossible.bodies.length, 0);
   assert.equal(impossible.report.unreadableDates.length, 2);
+  const undated = buildIntakeBodies(table([lead({ 발굴일: "", "최근 갱신일": "" }), lead({ "기관·기업명": "", 발굴일: "", "최근 갱신일": "" })]), { file: "x", week: "2026-W49" });
+  assert.deepEqual(undated.report.unreadableDates, [{ row: 2, column: "발굴일", value: "" }]);
   assert.deepEqual(report.unreadableDates, [
     { row: 2, column: "발굴일", value: "11/30/26" },
     { row: 2, column: "최근 갱신일", value: "11/30/26" },

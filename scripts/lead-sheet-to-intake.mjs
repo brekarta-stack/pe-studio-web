@@ -33,6 +33,7 @@ const LEADS_SHEET = "Leads";
 const ORG_COL = "기관·기업명";
 const FOUND_COL = "발굴일";
 const SIGNAL_COL = "신호 요약";
+const SOURCE_COL = "출처 URL";
 const DATE_COLS = [FOUND_COL, "최근 갱신일"];
 
 /* ── 파일 읽기 ─────────────────────────────────────────────── */
@@ -271,6 +272,10 @@ export function buildIntakeBodies(table, opts) {
       }
     }
     // 같은 주 월요일 발굴·수요일 갱신이면 두 실행일 모두에 넣는다 — 실행일마다 활동 기록 한 줄
+    // 기관명은 있는데 날짜가 하나도 없으면 어느 주에도 안 잡힌다 — 「정말 0건」과 구분되게 보고한다
+    if (dates.length === 0 && obj[ORG_COL]?.trim() && !unreadableDates.some((u) => u.row === rowNum)) {
+      unreadableDates.push({ row: rowNum, column: FOUND_COL, value: "" });
+    }
     // 실행일 후보는 읽힌 날짜만 — 못 읽은 원문(11월 31일 등)이 묶음 날짜가 되지 않게
     for (const runDate of new Set(dates)) {
       if (!inRange(runDate) || !classifyRow(obj, runDate)) continue;
@@ -329,7 +334,9 @@ export function signalAsOf(obj, runDate) {
   // 갱신 구분자는 "; [날짜]" 뿐이다 — 본문 속 [행사 날짜] 는 건드리지 않는다
   const later = [...summary.matchAll(/;\s*\[(\d{4}-\d{2}-\d{2})\]/g)].find((m) => m[1] > runDate);
   if (!later) return obj;
-  return { ...obj, [SIGNAL_COL]: summary.slice(0, later.index).replace(/[\s;]+$/, "") };
+  // 그날의 출처 URL 은 알 수 없다(갱신 때 덮였을 수 있다) — 다른 날 출처가 붙지 않게 뺀다
+  const { [SOURCE_COL]: _dropped, ...rest } = obj;
+  return { ...rest, [SIGNAL_COL]: summary.slice(0, later.index).replace(/[\s;]+$/, "") };
 }
 
 /** 서버가 그 행을 받아 리드로 만들 수 있는지 — 같은 코드로 돌린다. 통과면 서버가 쓸 기관 키, 아니면 사유 */
