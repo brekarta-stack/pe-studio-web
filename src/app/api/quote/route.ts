@@ -247,9 +247,6 @@ async function sendCustomerAckEmail(s: QuoteSubmission): Promise<void> {
  */
 const quoteRate = createRateLimiter({ acceptLimit: 5, totalLimit: 60, windowMs: 60_000 });
 
-/* 알림 메일 2통은 응답을 보낸 뒤 after() 안에서 나간다 — 그 시간까지 포함한 상한 */
-export const maxDuration = 60;
-
 // POST /api/quote — 제작 문의 저장 (누구나 가능)
 export async function POST(request: Request) {
   /* 레이트 리밋 — 접수 자리를 먼저 잡고, 접수(201)가 아니면 돌려준다 */

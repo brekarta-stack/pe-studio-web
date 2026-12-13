@@ -149,8 +149,11 @@ export function normalizeEmail(raw: unknown): string {
     .replace(/\u00A0/g, " ")
     .trim();
 
-  const angled = s.match(/<([^<>]+)>/); // "이름 <메일>" 형태는 꺾쇠 안쪽만
-  if (angled) s = angled[1];
+  /* "이름 <메일>" 형태는 꺾쇠 안쪽만. 주소가 하나로 정해질 때만 — 연락처 여러 개를
+     한꺼번에 붙였거나 꺾쇠 밖에도 @ 가 있으면 고르지 않는다(남의 주소로 회신이 간다).
+     그대로 두면 아래 형식 검사에서 거절돼 고객이 주소 하나를 다시 적는다. */
+  const angled = [...s.matchAll(/<([^<>]+)>/g)];
+  if (angled.length === 1 && !s.replace(angled[0][0], "").includes("@")) s = angled[0][1];
 
   s = s
     .replace(/^mailto:/i, "")
@@ -189,9 +192,10 @@ export function isEmailLike(s: string): boolean {
   // 로컬파트의 점 — 맨 앞·맨 뒤·연달아는 실제 메일 서버가 받지 않는다(따옴표 없는 형식 기준)
   const at = s.lastIndexOf("@");
   const local = s.slice(0, at);
-  // 최상위 도메인이 숫자뿐이면(user@example.123) 메일을 받을 수 없다
+  // 최상위 도메인은 글자로만(.com·.kr) 또는 국제화 도메인(xn--) — .123 · .c0m 같은 오타를 거른다
   const tld = s.slice(s.lastIndexOf(".") + 1);
-  return !local.startsWith(".") && !local.endsWith(".") && !local.includes("..") && /[A-Za-z]/.test(tld);
+  const tldOk = /^[A-Za-z]{2,}$/.test(tld) || /^xn--[A-Za-z0-9-]+$/i.test(tld);
+  return !local.startsWith(".") && !local.endsWith(".") && !local.includes("..") && tldOk;
 }
 
 /**

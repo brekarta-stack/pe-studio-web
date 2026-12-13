@@ -380,3 +380,14 @@ test("글에서는 결합 문자(ZWJ)를 남기고, 이메일에서는 지운다
   assert.equal(cleanText("a​b﻿", 100), "ab");
   assert.equal(normalizeEmail("a‍@b.com"), "a@b.com");
 });
+
+test("주소가 하나로 정해지지 않는 붙여넣기는 고르지 않고 거절한다", () => {
+  for (const raw of ["가 <a@x.com>, 나 <b@y.com>", "a@x.com <b@y.com>"]) {
+    assert.equal(isEmailLike(normalizeEmail(raw)), false, raw);
+  }
+});
+
+test("최상위 도메인 오타(.c0m)는 거르고, 국제화 도메인은 받는다", () => {
+  assert.equal(isEmailLike("name@example.c0m"), false);
+  assert.equal(isEmailLike("name@example.xn--3e0b707e"), true);
+});
