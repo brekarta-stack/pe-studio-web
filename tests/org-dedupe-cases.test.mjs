@@ -11,7 +11,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { planIntake, applyBatchDedupe } from "../src/lib/outreach-intake.ts";
+import {
+  planIntake,
+  applyBatchDedupe,
+  activityBodyForCreate,
+  activityBodyForDraft,
+  batchTag,
+} from "../src/lib/outreach-intake.ts";
 import { normalizeOrgKey } from "../src/lib/lead-activity-types.ts";
 
 /** 보드(outbound 행 + 활동 기록)를 메모리로 — existing 은 planIntake 가 받는 모양 */
@@ -25,27 +31,35 @@ function board(orgs = []) {
     stage: "sourced",
     droppedAt: null,
   }));
-  return { rows, activities: rows.map((r) => ({ quoteId: r.id, batch: null })) };
+  return { rows, activities: rows.map((r) => ({ quoteId: r.id, body: "수기 등록" })) };
+}
+
+/** 활동 기록 추가 — 실제 DB 처럼 없는 행을 가리키면 거부한다 */
+function addActivity(b, quoteId, body) {
+  assert.ok(b.rows.some((r) => r.id === quoteId), `없는 행에 활동 기록: ${quoteId}`);
+  b.activities.push({ quoteId, body });
 }
 
 /** 인테이크 한 번 — route.ts 와 같은 순서(계획 → 묶음 재전송 막기 → 순서대로 실행) */
 function intake(b, leads) {
-  const done = new Map();
-  for (const a of b.activities) {
-    if (!a.batch) continue;
-    if (!done.has(a.batch)) done.set(a.batch, new Set());
-    done.get(a.batch).add(a.quoteId);
-  }
+  // route.ts loadBatchDone 처럼 저장된 본문의 묶음 꼬리표로 찾는다
+  const batches = new Set(leads.map((l) => l.batch).filter(Boolean));
+  const done = new Map(
+    [...batches].map((batch) => [
+      batch,
+      new Set(b.activities.filter((a) => a.body.includes(batchTag(batch))).map((a) => a.quoteId)),
+    ])
+  );
   const actions = applyBatchDedupe(planIntake(leads, b.rows), done);
   const idByKey = new Map();
   for (const a of actions) {
     if (a.kind === "create") {
       const id = `q${b.rows.length}`;
       b.rows.push({ id, org: a.lead.org, orgKey: a.orgKey, createdAt: a.lead.createdAt ?? "", proposalUrl: "", stage: a.stage, droppedAt: null });
-      b.activities.push({ quoteId: id, batch: a.lead.batch ?? null });
+      addActivity(b, id, activityBodyForCreate(a.lead));
       idByKey.set(a.orgKey, id);
     } else if (a.kind === "merge") {
-      b.activities.push({ quoteId: a.existingId || idByKey.get(a.orgKey), batch: a.lead.batch ?? null });
+      addActivity(b, a.existingId || idByKey.get(a.orgKey), activityBodyForDraft(a.lead));
     }
   }
   return actions.map((a) => a.kind);
@@ -128,6 +142,7 @@ test("같은 요청 안에 같은 기관 두 번 → 행 1, 기록 2", () => {
   const b = board();
   const kinds = intake(b, [{ org: "문경시" }, { org: "문경시청" }]);
   assert.deepEqual([kinds, b.rows.length, b.activities.length], [["create", "merge"], 1, 2]);
+  assert.deepEqual(b.activities.map((a) => a.quoteId), ["q0", "q0"], "두 기록 모두 방금 만든 행에");
 });
 
 test("같은 요청 안의 중복이 기존 행과도 같으면 → 행 그대로, 기록 +2", () => {
