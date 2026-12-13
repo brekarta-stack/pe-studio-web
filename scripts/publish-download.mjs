@@ -61,7 +61,10 @@ const version = versionArg;
 const fileName = basename(zipPath);
 const key = `downloads/v${version}/${fileName}`;
 /** 서명용 경로와 공개 주소가 같은 인코딩을 쓰도록 한 번만 만든다 (`#`·공백·한글). */
-const encodedKey = key.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+// SigV4 는 RFC 3986 인코딩이라 encodeURIComponent 가 남기는 ! ' ( ) * 도 인코딩해야 한다.
+const rfc3986 = (seg) =>
+  encodeURIComponent(seg).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+const encodedKey = key.split("/").map(rfc3986).join("/");
 const size = statSync(zipPath).size;
 
 /** Cloudflare REST API 호출 (버킷 생성·공개 도메인 토글) */
@@ -132,7 +135,12 @@ async function s3(method, body = Buffer.alloc(0)) {
       "x-amz-date": amzDate,
       "x-amz-content-sha256": payloadHash,
       ...(method === "PUT"
-        ? { "Content-Type": "application/zip", "Content-Length": String(body.length) }
+        ? {
+            "Content-Type": "application/zip",
+            "Content-Length": String(body.length),
+            // 확인과 업로드 사이에 다른 업로드가 끼어도 덮어쓰지 않게 저장소에서 막는다.
+            ...(REPLACE ? {} : { "If-None-Match": "*" }),
+          }
         : {}),
     },
     body: method === "PUT" ? body : undefined,
@@ -154,9 +162,14 @@ else die(`버킷 생성 실패 (${created.status}): ${JSON.stringify(created.bod
 
 // 2. 같은 주소에 이미 파일이 있으면 멈춘다 — 배포 중인 파일을 검증 전에 갈아 끼우면
 //    잘못 고른 파일이 바로 사용자에게 나가고 되돌릴 수 없다. 교체는 --replace 로만.
-const existing = await s3("HEAD");
-if (existing.ok && !REPLACE) {
-  die(`r2://${BUCKET}/${key} 에 이미 파일이 있습니다. 새 버전 번호를 쓰거나, 정말 교체하려면 --replace 를 붙이세요.`);
+if (!REPLACE) {
+  const existing = await s3("HEAD");
+  if (existing.ok) {
+    die(`r2://${BUCKET}/${key} 에 이미 파일이 있습니다. 새 버전 번호를 쓰거나, 정말 교체하려면 --replace 를 붙이세요.`);
+  }
+  if (existing.status !== 404) {
+    die(`기존 파일 여부를 확인하지 못했습니다 (HTTP ${existing.status}) — 덮어쓸 수 있어 멈춥니다.`);
+  }
 }
 
 // 3. 업로드
@@ -187,8 +200,11 @@ console.log(`✓ 공개   ${url}`);
 let verified = false;
 for (let i = 0; i < 6; i += 1) {
   await new Promise((r) => setTimeout(r, i === 0 ? 0 : 5000));
-  const res = await fetch(url, { method: "HEAD", redirect: "follow" });
-  if (res.ok && Number(res.headers.get("content-length")) === size) {
+  // HEAD 만 보면 본문 요청이 막힌 경우(HEAD 200 · GET 403)를 놓친다. 앞 4바이트를 실제로 받는다.
+  const res = await fetch(url, { headers: { Range: "bytes=0-3" }, redirect: "follow" });
+  const head = res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+  const total = Number(res.headers.get("content-range")?.split("/")[1]);
+  if (res.status === 206 && head?.equals(buf.subarray(0, 4)) && total === size) {
     verified = true;
     break;
   }

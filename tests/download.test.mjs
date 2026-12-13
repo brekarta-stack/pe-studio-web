@@ -145,60 +145,36 @@ test("다운로드 리다이렉트가 크롤러에 노출되지 않는다", () =
  * `npm run check:download` 로 따로 돌린다. 운영 고정 링크 자체를 보려면
  * DOWNLOAD_CHECK_URL=https://www.papercraft.kr/download/app 을 함께 준다.
  *
- * 네트워크 오류를 전부 skip 으로 삼키면 "버킷이 통째로 사라져 DNS 가 안 풀리는"
- * 경우까지 조용히 넘어간다. 그래서 인터넷 자체가 되는지 먼저 재 보고,
- * 인터넷은 되는데 이 URL 만 안 되면 실패로 판정한다.
+ * 이 검사를 켰으면 네트워크 오류도 실패다 — 확인하지 못한 것을 통과로 치지 않는다.
  */
-async function online() {
-  try {
-    await fetch("https://cloudflare.com/cdn-cgi/trace", {
-      method: "HEAD",
-      signal: AbortSignal.timeout(8000),
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 const LIVE = process.env.CHECK_DOWNLOAD_LIVE === "1";
 
-test("배포 파일 URL 이 살아 있다", { skip: !LIVE && "CHECK_DOWNLOAD_LIVE=1 일 때만 (npm run check:download)" }, async (t) => {
+test("배포 파일 URL 이 살아 있다", { skip: !LIVE && "CHECK_DOWNLOAD_LIVE=1 일 때만 (npm run check:download)" }, async () => {
   const checkUrl = process.env.DOWNLOAD_CHECK_URL?.trim();
   // 고정 링크가 302 할 주소와 같은 판정을 먼저 한다 — 라우트가 거부할 값이면 살아 있어도 실패다.
   const url = checkUrl || resolveDownloadTarget(fileUrl(), SITE);
   assert.ok(url, `고정 링크가 거부하는 주소입니다(503 이 납니다): ${fileUrl()}`);
 
+  // HEAD 만 보면 본문 요청이 막힌 경우(HEAD 200 · GET 403)를 놓친다. 앞 4바이트를 실제로 받는다.
   let res;
   try {
     res = await fetch(url, {
-      method: "HEAD",
+      headers: { Range: "bytes=0-3" },
       redirect: "follow",
       signal: AbortSignal.timeout(20_000),
     });
   } catch (err) {
-    if (!(await online())) {
-      t.skip(`오프라인이라 확인할 수 없습니다: ${err.message}`);
-      return;
-    }
-    assert.fail(
-      `배포 파일에 접속할 수 없습니다 (버킷 삭제·DNS 소멸 가능): ${url}\n  ${err.message}`,
-    );
+    assert.fail(`배포 파일에 접속할 수 없습니다 (버킷 삭제·DNS 소멸·네트워크): ${url}\n  ${err.message}`);
   }
+  assert.ok(res.ok, `배포 파일이 HTTP ${res.status} 입니다 — 다운로드 버튼이 죽었습니다: ${url}`);
 
-  assert.ok(
-    res.ok,
-    `배포 파일이 HTTP ${res.status} 입니다 — 다운로드 버튼이 죽었습니다: ${url}`,
+  const head = Buffer.from(await res.arrayBuffer()).subarray(0, 4);
+  assert.ok(head.equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])), `zip 이 아닙니다(오류 페이지일 수 있음): ${url}`);
+
+  // 전체 크기 — 범위 응답이면 Content-Range 의 총량, 아니면 Content-Length
+  const total = Number(
+    res.headers.get("content-range")?.split("/")[1] ?? res.headers.get("content-length") ?? 0,
   );
-
-  // content-length 를 안 주는 오리진도 있다. 주는 경우에만 크기를 본다
-  // (오류 페이지가 200 으로 오는 걸 거르는 용도).
-  const raw = res.headers.get("content-length");
-  if (raw !== null) {
-    const expected = Number(/(\d+)\s*MB/.exec(downloadField("fileSize"))?.[1] ?? 0) * 1e6;
-    assert.ok(
-      Number(raw) > expected * 0.8,
-      `배포 파일 크기가 ${raw} B 입니다 — ${downloadField("fileSize")} zip 이 아니라 오류 페이지일 수 있습니다`,
-    );
-  }
+  const expected = Number(/(\d+)\s*MB/.exec(downloadField("fileSize"))?.[1] ?? 0) * 1e6;
+  assert.ok(total > expected * 0.8, `배포 파일 크기가 ${total} B 입니다 — ${downloadField("fileSize")} 와 다릅니다`);
 });

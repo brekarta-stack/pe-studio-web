@@ -161,8 +161,10 @@ export const PAGE_META = {
  * ## 새 버전 배포 절차
  *   1. `npm run publish:download -- <zip 경로> <버전>`
  *      (업로드 → 공개 설정 → 익명 다운로드 검증까지 한다. 필요한 자격증명은 그 파일 주석에)
- *   2. 스크립트가 출력한 URL 로 아래 기본값과 version / fileSize 갱신
- *   3. `node --test tests/download.test.mjs` 로 링크 생존 확인
+ *   2. 스크립트가 출력한 URL 로 아래 기본값과 version / fileSize 갱신(운영은 4번의 환경변수가 먼저)
+ *   3. `DOWNLOAD_FILE_URL=<새 주소> npm run check:download` 로 새 파일이 실제로 받아지는지 확인
+ *   4. Vercel 환경변수 DOWNLOAD_FILE_URL 교체 → 재배포 →
+ *      `DOWNLOAD_CHECK_URL=https://www.papercraft.kr/download/app npm run check:download`
  */
 
 /**
