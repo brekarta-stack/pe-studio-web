@@ -25,6 +25,7 @@ import {
   type SheetInput,
 } from "./estimate-sheet";
 import { bannerUrl, sealUrlForSheet } from "./estimate-assets";
+import { CALENDAR_ACCOUNT } from "./job-board-types";
 
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 /**
@@ -565,7 +566,7 @@ export interface CalendarEventInput {
 export async function createCalendarEvent(input: CalendarEventInput): Promise<string> {
   if (!(await connectionHasCalendar())) {
     throw new GoogleNotConnectedError(
-      "구글 연결에 캘린더 권한이 없습니다. 견적서 화면에서 ask@papercraft.kr 로 다시 연결하세요(캘린더 항목 체크).",
+      `구글 연결에 캘린더 권한이 없습니다. 견적서 화면에서 ${CALENDAR_ACCOUNT} 로 다시 연결하세요(캘린더 항목 체크).`,
     );
   }
   const [y, m, d] = input.date.split("-").map(Number);
