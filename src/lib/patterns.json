@@ -1,0 +1,978 @@
+[
+  {
+    "id": "trex",
+    "name": "티라노사우루스",
+    "category": "공룡",
+    "pages": 7,
+    "pieces": 26,
+    "size": [
+      38.1,
+      13.3,
+      19
+    ],
+    "feature": "한 걸음 내디딘 모습 · 눈두덩 2조각 선택",
+    "face": false,
+    "revision": "267e9bd5f1fa97b8"
+  },
+  {
+    "id": "ankylosaurus",
+    "name": "안킬로사우루스",
+    "category": "공룡",
+    "pages": 7,
+    "pieces": 29,
+    "size": [
+      33.3,
+      12.0,
+      10.5
+    ],
+    "feature": "단단한 등갑과 꼬리 곤봉",
+    "face": false,
+    "revision": "cd03385e1f7ecff7"
+  },
+  {
+    "id": "brachiosaurus",
+    "name": "브라키오사우루스",
+    "category": "공룡",
+    "pages": 6,
+    "pieces": 22,
+    "size": [
+      39.9,
+      11.5,
+      23.9
+    ],
+    "feature": "높이 솟은 목과 긴 앞다리",
+    "face": false,
+    "revision": "439874b95899a32c"
+  },
+  {
+    "id": "parasaurolophus",
+    "name": "파라사우롤로푸스",
+    "category": "공룡",
+    "pages": 5,
+    "pieces": 21,
+    "size": [
+      35.0,
+      12.0,
+      21.2
+    ],
+    "feature": "뒤로 뻗은 관 모양 볏",
+    "face": false,
+    "revision": "cbebfb4a13a40ebe"
+  },
+  {
+    "id": "spinosaurus",
+    "name": "스피노사우루스",
+    "category": "공룡",
+    "pages": 5,
+    "pieces": 21,
+    "size": [
+      37.0,
+      12.0,
+      20.6
+    ],
+    "feature": "긴 주둥이와 커다란 등돛",
+    "face": false,
+    "revision": "d3c9a315370eac8a"
+  },
+  {
+    "id": "stegosaurus",
+    "name": "스테고사우루스",
+    "category": "공룡",
+    "pages": 6,
+    "pieces": 27,
+    "size": [
+      33.0,
+      11.0,
+      17.3
+    ],
+    "feature": "부채꼴 등판과 꼬리 가시",
+    "face": false,
+    "revision": "db20ec4b7e371479"
+  },
+  {
+    "id": "triceratops",
+    "name": "트리케라톱스",
+    "category": "공룡",
+    "pages": 7,
+    "pieces": 23,
+    "size": [
+      30.2,
+      11.2,
+      16.7
+    ],
+    "feature": "세 뿔과 넓은 목깃",
+    "face": false,
+    "revision": "a8fa57f476a5ccff"
+  },
+  {
+    "id": "rabbit",
+    "name": "토끼",
+    "category": "동물",
+    "pages": 3,
+    "pieces": 15,
+    "size": [
+      14.1,
+      8.2,
+      23.0
+    ],
+    "feature": "긴 귀와 동그란 꼬리",
+    "face": false,
+    "revision": "4e5c6b4237da8851"
+  },
+  {
+    "id": "cat",
+    "name": "고양이",
+    "category": "동물",
+    "pages": 3,
+    "pieces": 14,
+    "size": [
+      15.1,
+      8.2,
+      18.0
+    ],
+    "feature": "삼각 귀와 위로 말아 올린 꼬리",
+    "face": false,
+    "revision": "83be1b4ac05ee83e"
+  },
+  {
+    "id": "puppy",
+    "name": "강아지",
+    "category": "동물",
+    "pages": 4,
+    "pieces": 17,
+    "size": [
+      23.1,
+      11.3,
+      19.5
+    ],
+    "feature": "접힌 귀와 들린 꼬리",
+    "face": false,
+    "revision": "65824f01df2b2b3c"
+  },
+  {
+    "id": "elephant",
+    "name": "코끼리",
+    "category": "동물",
+    "pages": 5,
+    "pieces": 18,
+    "size": [
+      20.5,
+      16.3,
+      19.5
+    ],
+    "feature": "넓은 귀와 앞으로 구부러진 코",
+    "face": false,
+    "revision": "e9119fa10530f217"
+  },
+  {
+    "id": "giraffe",
+    "name": "기린",
+    "category": "동물",
+    "pages": 4,
+    "pieces": 16,
+    "size": [
+      19.7,
+      9.0,
+      31.2
+    ],
+    "feature": "길게 뻗은 목과 두 뿔",
+    "face": false,
+    "revision": "4c644a6ccd747dbf"
+  },
+  {
+    "id": "penguin",
+    "name": "펭귄",
+    "category": "동물",
+    "pages": 4,
+    "pieces": 10,
+    "size": [
+      10.8,
+      13.1,
+      16.6
+    ],
+    "feature": "짧은 부리와 물갈퀴",
+    "face": false,
+    "revision": "42eceb97e1a9dd9a"
+  },
+  {
+    "id": "bear",
+    "name": "아기 곰",
+    "category": "동물",
+    "pages": 3,
+    "pieces": 15,
+    "size": [
+      11.0,
+      10.3,
+      17.9
+    ],
+    "feature": "둥근 귀와 도톰한 앞발",
+    "face": false,
+    "revision": "899e148bae158aa5"
+  },
+  {
+    "id": "whale",
+    "name": "고래",
+    "category": "동물",
+    "pages": 4,
+    "pieces": 8,
+    "size": [
+      31.4,
+      20.9,
+      8.4
+    ],
+    "feature": "넓은 꼬리와 가슴지느러미",
+    "face": false,
+    "revision": "4e7e51e633b12643"
+  },
+  {
+    "id": "shark",
+    "name": "상어",
+    "category": "동물",
+    "pages": 4,
+    "pieces": 9,
+    "size": [
+      33.1,
+      20.9,
+      14.1
+    ],
+    "feature": "삼각 등지느러미와 세로 꼬리",
+    "face": false,
+    "revision": "50bf23e6a4f6e814"
+  },
+  {
+    "id": "turtle",
+    "name": "바다거북",
+    "category": "동물",
+    "pages": 6,
+    "pieces": 14,
+    "size": [
+      22.3,
+      30.2,
+      6.5
+    ],
+    "feature": "돔 모양 등딱지와 네 지느러미",
+    "face": false,
+    "revision": "184fc0d1c3f9dc5c"
+  },
+  {
+    "id": "burj",
+    "name": "부르즈 할리파",
+    "category": "세계 건축물",
+    "pages": 3,
+    "pieces": 7,
+    "size": [
+      6.5,
+      7.0,
+      26.3
+    ],
+    "feature": "아랍에미리트 두바이  /  층층이 좁아지는 첨탑",
+    "face": false,
+    "revision": "c702475e3f1d43ab"
+  },
+  {
+    "id": "eiffel",
+    "name": "에펠탑",
+    "category": "세계 건축물",
+    "pages": 5,
+    "pieces": 13,
+    "size": [
+      12.2,
+      12.2,
+      23.7
+    ],
+    "feature": "프랑스 파리  /  네 다리와 두 전망대",
+    "face": false,
+    "revision": "6467ed6ec43a8135"
+  },
+  {
+    "id": "elizabeth",
+    "name": "빅벤 시계탑",
+    "category": "세계 건축물",
+    "pages": 6,
+    "pieces": 9,
+    "size": [
+      6.8,
+      6.8,
+      26.1
+    ],
+    "feature": "영국 런던  /  돌출된 시계와 뾰족한 지붕",
+    "face": false,
+    "revision": "843920ddb2694b47"
+  },
+  {
+    "id": "giza",
+    "name": "기자 피라미드",
+    "category": "세계 건축물",
+    "pages": 5,
+    "pieces": 7,
+    "size": [
+      13.4,
+      11.9,
+      5.3
+    ],
+    "feature": "이집트 기자  /  높이가 다른 세 피라미드",
+    "face": false,
+    "revision": "939178c35f5787d1"
+  },
+  {
+    "id": "goldengate",
+    "name": "금문교",
+    "category": "세계 건축물",
+    "pages": 4,
+    "pieces": 20,
+    "size": [
+      17.9,
+      5.1,
+      12.2
+    ],
+    "feature": "미국 샌프란시스코  /  두 주탑과 휘어진 케이블",
+    "face": false,
+    "revision": "cf2110e557495aeb"
+  },
+  {
+    "id": "kukulkan",
+    "name": "쿠쿨칸 신전",
+    "category": "세계 건축물",
+    "pages": 9,
+    "pieces": 21,
+    "size": [
+      13.0,
+      13.0,
+      10.9
+    ],
+    "feature": "멕시코 치첸이트사  /  계단식 기단과 정상 신전",
+    "face": false,
+    "revision": "50f3ce4b4aac749e"
+  },
+  {
+    "id": "pagoda",
+    "name": "호류지 오층탑",
+    "category": "세계 건축물",
+    "pages": 9,
+    "pieces": 18,
+    "size": [
+      11.8,
+      11.8,
+      23.9
+    ],
+    "feature": "일본 이카루가  /  다섯 겹의 넓은 처마",
+    "face": false,
+    "revision": "41871d4b82272688"
+  },
+  {
+    "id": "petronas",
+    "name": "페트로나스 트윈타워",
+    "category": "세계 건축물",
+    "pages": 5,
+    "pieces": 17,
+    "size": [
+      13.3,
+      7.0,
+      23.9
+    ],
+    "feature": "말레이시아 쿠알라룸푸르  /  두 탑을 잇는 다리",
+    "face": false,
+    "revision": "0318274a763e0746"
+  },
+  {
+    "id": "pisa",
+    "name": "피사의 사탑",
+    "category": "세계 건축물",
+    "pages": 9,
+    "pieces": 18,
+    "size": [
+      8.7,
+      8.2,
+      20.9
+    ],
+    "feature": "이탈리아 피사  /  비스듬한 층과 종루",
+    "face": false,
+    "revision": "b405a4abcd71fd44"
+  },
+  {
+    "id": "tajmahal",
+    "name": "타지마할",
+    "category": "세계 건축물",
+    "pages": 7,
+    "pieces": 21,
+    "size": [
+      13.4,
+      13.4,
+      14.2
+    ],
+    "feature": "인도 아그라  /  둥근 지붕과 네 첨탑",
+    "face": false,
+    "revision": "dc1fed4bf122f50f"
+  },
+  {
+    "id": "biplane",
+    "name": "복엽기",
+    "category": "탈것",
+    "pages": 9,
+    "pieces": 15,
+    "size": [
+      25.6,
+      21.6,
+      9.8
+    ],
+    "feature": "겹날개와 앞쪽 프로펠러",
+    "face": false,
+    "revision": "e3dd378e9160bed3"
+  },
+  {
+    "id": "boat",
+    "name": "돛단배",
+    "category": "탈것",
+    "pages": 4,
+    "pieces": 7,
+    "size": [
+      21.8,
+      9.1,
+      20.1
+    ],
+    "feature": "두 장의 삼각 돛과 좁은 뱃머리",
+    "face": false,
+    "revision": "a0fb7f8da62f08cc"
+  },
+  {
+    "id": "bus",
+    "name": "이층 버스",
+    "category": "탈것",
+    "pages": 11,
+    "pieces": 25,
+    "size": [
+      20.6,
+      9.4,
+      14.4
+    ],
+    "feature": "두 층의 객실과 앞으로 나온 운전석",
+    "face": false,
+    "revision": "0008c128c56d15ad"
+  },
+  {
+    "id": "car",
+    "name": "스포츠카",
+    "category": "탈것",
+    "pages": 6,
+    "pieces": 11,
+    "size": [
+      22.0,
+      10.6,
+      8.0
+    ],
+    "feature": "낮은 차체와 뒤쪽 날개",
+    "face": false,
+    "revision": "a5d06add8caea175"
+  },
+  {
+    "id": "helicopter",
+    "name": "헬리콥터",
+    "category": "탈것",
+    "pages": 6,
+    "pieces": 19,
+    "size": [
+      29.4,
+      21.3,
+      14.1
+    ],
+    "feature": "긴 회전날개와 착륙용 썰매",
+    "face": false,
+    "revision": "671ec13480956b11"
+  },
+  {
+    "id": "jet",
+    "name": "여객기",
+    "category": "탈것",
+    "pages": 3,
+    "pieces": 9,
+    "size": [
+      27.4,
+      30.5,
+      10.9
+    ],
+    "feature": "뒤로 뻗은 주날개와 수직 꼬리날개",
+    "face": false,
+    "revision": "45ca23bcaa781e03"
+  },
+  {
+    "id": "rocket",
+    "name": "우주 로켓",
+    "category": "탈것",
+    "pages": 5,
+    "pieces": 10,
+    "size": [
+      14.2,
+      14.2,
+      26.0
+    ],
+    "feature": "뾰족한 머리와 두 보조 로켓",
+    "face": false,
+    "revision": "bab67cdf4ecce038"
+  },
+  {
+    "id": "submarine",
+    "name": "잠수함",
+    "category": "탈것",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      29.0,
+      17.4,
+      15.4
+    ],
+    "feature": "둥근 선체와 잠망경",
+    "face": false,
+    "revision": "4e954bb90fa34f22"
+  },
+  {
+    "id": "train",
+    "name": "증기 기관차",
+    "category": "탈것",
+    "pages": 7,
+    "pieces": 29,
+    "size": [
+      21.1,
+      8.8,
+      14.9
+    ],
+    "feature": "원통형 보일러와 굴뚝",
+    "face": false,
+    "revision": "8c4259662350fe50"
+  },
+  {
+    "id": "truck",
+    "name": "화물 트럭",
+    "category": "탈것",
+    "pages": 7,
+    "pieces": 18,
+    "size": [
+      21.2,
+      8.8,
+      12.9
+    ],
+    "feature": "돌출된 운전석과 큰 적재함",
+    "face": false,
+    "revision": "646dbf688dbd6329"
+  },
+  {
+    "id": "pikachu",
+    "name": "피카츄",
+    "category": "포켓몬",
+    "pages": 5,
+    "pieces": 15,
+    "size": [
+      16.7,
+      14.3,
+      22.3
+    ],
+    "feature": "길게 뻗은 귀와 번개 모양 꼬리",
+    "face": true,
+    "revision": "c8313e11ffd4b31e"
+  },
+  {
+    "id": "eevee",
+    "name": "이브이",
+    "category": "포켓몬",
+    "pages": 6,
+    "pieces": 17,
+    "size": [
+      18.3,
+      14.8,
+      24.1
+    ],
+    "feature": "넓은 귀와 목깃, 풍성한 꼬리",
+    "face": true,
+    "revision": "51b584ed5f040322"
+  },
+  {
+    "id": "charmander",
+    "name": "파이리",
+    "category": "포켓몬",
+    "pages": 5,
+    "pieces": 16,
+    "size": [
+      22.5,
+      14.3,
+      16.2
+    ],
+    "feature": "길게 휘어지는 꼬리와 끝의 불꽃",
+    "face": true,
+    "revision": "b89064925589af76"
+  },
+  {
+    "id": "squirtle",
+    "name": "꼬부기",
+    "category": "포켓몬",
+    "pages": 5,
+    "pieces": 15,
+    "size": [
+      17.7,
+      14.3,
+      16.2
+    ],
+    "feature": "둥근 등껍질과 소용돌이 꼬리",
+    "face": true,
+    "revision": "483949b21e468ad6"
+  },
+  {
+    "id": "bulbasaur",
+    "name": "이상해씨",
+    "category": "포켓몬",
+    "pages": 6,
+    "pieces": 17,
+    "size": [
+      17.7,
+      11.5,
+      16.8
+    ],
+    "feature": "네 발로 걷는 몸과 등에 얹은 씨앗",
+    "face": true,
+    "revision": "f7bb4cb772147c88"
+  },
+  {
+    "id": "jigglypuff",
+    "name": "푸린",
+    "category": "포켓몬",
+    "pages": 4,
+    "pieces": 11,
+    "size": [
+      11.1,
+      19.7,
+      15.8
+    ],
+    "feature": "둥근 몸에 삼각 귀와 말린 앞머리",
+    "face": true,
+    "revision": "0914ae7c2328fdff"
+  },
+  {
+    "id": "snorlax",
+    "name": "잠만보",
+    "category": "포켓몬",
+    "pages": 6,
+    "pieces": 18,
+    "size": [
+      15.2,
+      19.3,
+      18.9
+    ],
+    "feature": "넓은 배와 앞으로 뻗은 두 발",
+    "face": true,
+    "revision": "44ef9a0e436ea520"
+  },
+  {
+    "id": "gengar",
+    "name": "팬텀",
+    "category": "포켓몬",
+    "pages": 5,
+    "pieces": 12,
+    "size": [
+      15.7,
+      19.7,
+      17.1
+    ],
+    "feature": "뾰족한 귀와 삐죽삐죽한 등",
+    "face": true,
+    "revision": "382aaccc287dc596"
+  },
+  {
+    "id": "psyduck",
+    "name": "고라파덕",
+    "category": "포켓몬",
+    "pages": 5,
+    "pieces": 18,
+    "size": [
+      17.6,
+      15.7,
+      19.4
+    ],
+    "feature": "넓적한 부리와 머리 위 세 가닥",
+    "face": true,
+    "revision": "02b51b4ed524936d"
+  },
+  {
+    "id": "magnemite",
+    "name": "코일",
+    "category": "포켓몬",
+    "pages": 3,
+    "pieces": 14,
+    "size": [
+      10.5,
+      18.1,
+      12.3
+    ],
+    "feature": "양옆의 말굽자석과 나사 세 개",
+    "face": true,
+    "revision": "9d88ab2ee66ed133"
+  },
+  {
+    "id": "diglett",
+    "name": "디그다",
+    "category": "포켓몬",
+    "pages": 6,
+    "pieces": 13,
+    "size": [
+      14.8,
+      15.0,
+      12.8
+    ],
+    "feature": "땅 위로 솟은 둥근 머리와 타원형 코",
+    "face": true,
+    "revision": "84aeac763eeb85d2"
+  },
+  {
+    "id": "oddish",
+    "name": "뚜벅쵸",
+    "category": "포켓몬",
+    "pages": 5,
+    "pieces": 11,
+    "size": [
+      15.3,
+      19.1,
+      20.1
+    ],
+    "feature": "위로 활짝 퍼지는 다섯 잎",
+    "face": true,
+    "revision": "47ba3001e12e6d38"
+  },
+  {
+    "id": "chiikawa",
+    "name": "치이카와",
+    "category": "치이카와",
+    "pages": 5,
+    "pieces": 15,
+    "size": [
+      10.4,
+      12.9,
+      17.2
+    ],
+    "feature": "작고 동그란 귀와 방울 꼬리",
+    "face": true,
+    "revision": "93075fc42974cefa"
+  },
+  {
+    "id": "hachiware",
+    "name": "하치와레",
+    "category": "치이카와",
+    "pages": 5,
+    "pieces": 14,
+    "size": [
+      13.0,
+      12.9,
+      17.7
+    ],
+    "feature": "삼각 귀와 위로 휘는 고양이 꼬리",
+    "face": true,
+    "revision": "789cad511c4211e3"
+  },
+  {
+    "id": "usagi",
+    "name": "우사기",
+    "category": "치이카와",
+    "pages": 5,
+    "pieces": 15,
+    "size": [
+      10.4,
+      14.4,
+      21.5
+    ],
+    "feature": "길고 나란한 두 귀와 둥근 꼬리",
+    "face": true,
+    "revision": "f617f0e058bb78a1"
+  },
+  {
+    "id": "mario",
+    "name": "마리오",
+    "category": "게임 캐릭터",
+    "pages": 7,
+    "pieces": 19,
+    "size": [
+      11.6,
+      12.3,
+      20.2
+    ],
+    "feature": "둥근 모자와 앞으로 튀어나온 챙",
+    "face": true,
+    "revision": "ee602b5ea68b492f"
+  },
+  {
+    "id": "toad",
+    "name": "키노피오",
+    "category": "게임 캐릭터",
+    "pages": 7,
+    "pieces": 15,
+    "size": [
+      12.8,
+      15.0,
+      19.4
+    ],
+    "feature": "넓은 버섯 모자와 동그란 신발",
+    "face": true,
+    "revision": "dd47a837d0b91daf"
+  },
+  {
+    "id": "kirby",
+    "name": "커비",
+    "category": "게임 캐릭터",
+    "pages": 6,
+    "pieces": 17,
+    "size": [
+      12.2,
+      21.0,
+      13.6
+    ],
+    "feature": "둥근 몸과 앞으로 뻗은 큰 발",
+    "face": true,
+    "revision": "1da34c1f44d69c10"
+  },
+  {
+    "id": "sonic",
+    "name": "소닉",
+    "category": "게임 캐릭터",
+    "pages": 4,
+    "pieces": 16,
+    "size": [
+      13.8,
+      10.0,
+      20.1
+    ],
+    "feature": "뒤로 뻗은 세 갈래 가시와 큰 신발",
+    "face": true,
+    "revision": "8bbc1123305d11d6"
+  },
+  {
+    "id": "isabelle",
+    "name": "여울",
+    "category": "게임 캐릭터",
+    "pages": 5,
+    "pieces": 17,
+    "size": [
+      7.9,
+      17.8,
+      19.5
+    ],
+    "feature": "양옆에 늘어진 귀와 묶어 올린 머리",
+    "face": true,
+    "revision": "88e7e207fa798d1c"
+  },
+  {
+    "id": "knight",
+    "name": "기사",
+    "category": "게임 캐릭터",
+    "pages": 4,
+    "pieces": 9,
+    "size": [
+      7.9,
+      10.5,
+      21.7
+    ],
+    "feature": "할로우 나이트의 갈고리 모양 뿔",
+    "face": true,
+    "revision": "96c1447fa29551e8"
+  },
+  {
+    "id": "steve",
+    "name": "스티브",
+    "category": "게임 캐릭터",
+    "pages": 4,
+    "pieces": 9,
+    "size": [
+      7.1,
+      11.5,
+      18.5
+    ],
+    "feature": "정육면체 머리와 네모난 팔다리",
+    "face": true,
+    "revision": "bdde9cfa700dcdbb"
+  },
+  {
+    "id": "creeper",
+    "name": "크리퍼",
+    "category": "게임 캐릭터",
+    "pages": 4,
+    "pieces": 9,
+    "size": [
+      7.0,
+      7.0,
+      19.1
+    ],
+    "feature": "네 발로 선 길쭉한 몸과 사각 머리",
+    "face": true,
+    "revision": "9bf8ac41a07fd64f"
+  },
+  {
+    "id": "crewmate",
+    "name": "크루원",
+    "category": "게임 캐릭터",
+    "pages": 5,
+    "pieces": 10,
+    "size": [
+      13.4,
+      9.6,
+      15.2
+    ],
+    "feature": "어몽어스의 커다란 고글과 배낭",
+    "face": true,
+    "revision": "5ccf9e2ebfb51716"
+  },
+  {
+    "id": "fallguy",
+    "name": "폴가이",
+    "category": "게임 캐릭터",
+    "pages": 4,
+    "pieces": 11,
+    "size": [
+      10.3,
+      19.6,
+      15.7
+    ],
+    "feature": "콩처럼 둥근 몸과 길게 내려온 팔",
+    "face": true,
+    "revision": "4f6a7836c2b77f6a"
+  },
+  {
+    "id": "slime",
+    "name": "슬라임",
+    "category": "게임 캐릭터",
+    "pages": 6,
+    "pieces": 9,
+    "size": [
+      13.7,
+      15.8,
+      15.5
+    ],
+    "feature": "드래곤 퀘스트의 물방울 실루엣",
+    "face": true,
+    "revision": "ca5f6a1ec0db0aa1"
+  },
+  {
+    "id": "bomberman",
+    "name": "봄버맨",
+    "category": "게임 캐릭터",
+    "pages": 5,
+    "pieces": 14,
+    "size": [
+      9.2,
+      12.6,
+      18.6
+    ],
+    "feature": "네모난 헬멧과 머리 위 둥근 장식",
+    "face": true,
+    "revision": "5f8f81b8fc12f688"
+  },
+  {
+    "id": "classic",
+    "name": "티라노사우루스",
+    "category": "공룡",
+    "pages": 5,
+    "pieces": 18,
+    "size": [
+      31.9,
+      9,
+      16.8
+    ],
+    "feature": "기본형 · 단면 또는 양면",
+    "face": false,
+    "duplex": 9,
+    "revision": "b9677626694c6729"
+  }
+]

@@ -79,6 +79,7 @@ const nextConfig: NextConfig = {
    * Vercel 서버리스 번들에 그 폴더가 포함되도록 라우트 글롭으로 명시.
    */
   outputFileTracingIncludes: {
+    "/api/patterns/*/*": ["./content-private/patterns/**/*.bin"],
     "/api/studio/pdf/[key]": ["./content-private/studio/**/*"],
     "/api/studio/sheet/[key]/[n]": ["./content-private/studio/**/*"],
     "/api/studio/net/[key]": ["./content-private/studio/**/*"],
