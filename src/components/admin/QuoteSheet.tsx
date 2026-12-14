@@ -25,6 +25,7 @@ import {
 } from "@/lib/quote-types";
 import type { LeadActivity } from "@/lib/lead-activity-types";
 import ActivityTimeline from "@/components/admin/ActivityTimeline";
+import CustomerHistory, { type RelatedQuote } from "@/components/admin/CustomerHistory";
 import { ACQ_TONE_STYLE, acquisitionBadge } from "@/lib/quote-acquisition";
 import { SITE_URL } from "@/lib/site";
 import {
@@ -48,6 +49,7 @@ import {
   assignArtist,
   dropQuote,
   createManualQuote,
+  backfillCustomerKeys,
 } from "@/app/admin/quotes/actions";
 import { unconvertLead } from "@/app/admin/outreach/actions";
 
@@ -77,6 +79,10 @@ interface Props {
   assignmentsReady: boolean;
   /** 리드별 활동 기록 (최신순) — 펼친 행의 타임라인 */
   activities: Record<string, LeadActivity[]>;
+  /** 같은 고객(기관)의 다른 건 — 진행·완료·Drop·제안 영업 전부. 없으면 키가 없다 */
+  related: Record<string, RelatedQuote[]>;
+  /** 고객 키가 비어 있지만 채울 수 있는 문의 수 */
+  missingKeyCount: number;
 }
 
 /* ─── 컬럼 정의 ───
@@ -147,7 +153,9 @@ function BoolCell({ on, label: text }: { on: boolean; label: string }) {
   );
 }
 
-export default function QuoteSheet({ quotes, artists, assigned, assignmentsReady, activities }: Props) {
+export default function QuoteSheet({
+  quotes, artists, assigned, assignmentsReady, activities, related, missingKeyCount,
+}: Props) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   /** 성공 안내 — 어느 화면으로 옮겨 갔는지에 따라 따라갈 링크가 다르다 */
@@ -185,6 +193,45 @@ export default function QuoteSheet({ quotes, artists, assigned, assignmentsReady
         /* 저장 실패는 무시 — 표시 자체에는 영향 없음 */
       }
       return next;
+    });
+  };
+
+  /* 같은 고객의 진행 중인 다른 건으로 이동 — 필터에 가려 있을 수 있어 필터를 풀고 펼친다 */
+  const openQuote = (id: string) => {
+    setSearch("");
+    setStageFilter("all");
+    setProgressFilter("all");
+    setExpanded(id);
+    requestAnimationFrame(() =>
+      document.getElementById(`quote-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })
+    );
+  };
+
+  /* 고객 키 채우기 — 옛 문의에 키를 한 번 채운다. 2단계로 누르게 한다(DB 여러 행을 쓰므로) */
+  const [armedBackfill, setArmedBackfill] = useState(false);
+  const backfillTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (backfillTimer.current) clearTimeout(backfillTimer.current);
+  }, []);
+  const onBackfill = () => {
+    if (backfillTimer.current) clearTimeout(backfillTimer.current);
+    if (!armedBackfill) {
+      setArmedBackfill(true);
+      backfillTimer.current = setTimeout(() => setArmedBackfill(false), ARM_MS);
+      return;
+    }
+    setArmedBackfill(false);
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await backfillCustomerKeys();
+      if (!res.ok) setError(res.error);
+      else
+        setNotice({
+          text: `고객 키를 ${res.updated}건 채웠습니다${res.skipped ? ` (메일·기관명이 없어 ${res.skipped}건은 건너뜀)` : ""}.`,
+          href: "/admin/quotes",
+          link: "새로 보기",
+        });
     });
   };
 
@@ -465,6 +512,21 @@ export default function QuoteSheet({ quotes, artists, assigned, assignmentsReady
           + 문의 추가
         </button>
 
+        {missingKeyCount > 0 && (
+          <button
+            onClick={onBackfill}
+            disabled={isPending}
+            title="옛 문의에 같은 고객을 묶는 키(기관명·메일 도메인·메일 주소)를 채웁니다. 이미 키가 있는 건은 건드리지 않습니다."
+            className={`h-9 rounded-lg border px-3 text-sm ${
+              armedBackfill
+                ? "border-amber-300 bg-amber-50 font-semibold text-amber-800"
+                : "border-slate-200 text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {armedBackfill ? `한 번 더 누르면 ${missingKeyCount}건에 채웁니다` : `고객 키 채우기 (${missingKeyCount}건)`}
+          </button>
+        )}
+
         <span className="ml-auto text-sm text-slate-400">
           {rows.length}건 {rows.length !== quotes.length && `/ 전체 ${quotes.length}건`}
           {isPending && <span className="ml-2 text-slate-300">저장 중…</span>}
@@ -515,6 +577,7 @@ export default function QuoteSheet({ quotes, artists, assigned, assignmentsReady
                 return (
                   <Fragment key={q.id}>
                     <tr
+                      id={`quote-${q.id}`}
                       onClick={() => setExpanded(isOpen ? null : q.id)}
                       className={`cursor-pointer transition-colors ${isOpen ? "bg-slate-50" : "hover:bg-slate-50/60"}`}
                     >
@@ -579,7 +642,20 @@ export default function QuoteSheet({ quotes, artists, assigned, assignmentsReady
                           case "createdAt":
                             return <td key={c.key} className={`${td} whitespace-nowrap text-xs text-slate-500`}>{fmtDate(q.createdAt)}</td>;
                           case "name":
-                            return <td key={c.key} className={`${td} font-semibold text-slate-900`}>{q.name || "—"}</td>;
+                            return (
+                              <td key={c.key} className={`${td} font-semibold text-slate-900`}>
+                                {q.name || "—"}
+                                {q.org && <span className="block text-xs font-normal text-slate-500">{q.org}</span>}
+                                {(related[q.id]?.length ?? 0) > 0 && (
+                                  <span
+                                    title="같은 고객(기관)의 다른 문의·제안 — 행을 펼치면 목록이 보입니다"
+                                    className="mt-0.5 inline-block whitespace-nowrap rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-px text-[10px] font-semibold text-indigo-700"
+                                  >
+                                    다른 건 {related[q.id].length}
+                                  </span>
+                                )}
+                              </td>
+                            );
                           case "phone":
                             return (
                               <td key={c.key} className={td} onClick={(e) => e.stopPropagation()}>
@@ -785,6 +861,15 @@ export default function QuoteSheet({ quotes, artists, assigned, assignmentsReady
                             </p>
                           )}
                           <div className="mt-5 border-t border-slate-200 pt-4">
+                            <CustomerHistory
+                              key={`${q.id}:${q.org}`}
+                              quoteId={q.id}
+                              org={q.org}
+                              related={related[q.id] ?? []}
+                              onOpen={openQuote}
+                            />
+                          </div>
+                          <div className="mt-5 border-t border-slate-200 pt-4">
                             <ActivityTimeline quoteId={q.id} activities={activities[q.id] ?? []} compact />
                           </div>
                         </td>
@@ -809,6 +894,7 @@ export default function QuoteSheet({ quotes, artists, assigned, assignmentsReady
               if (res.ok) {
                 setShowManual(false);
                 done();
+                if (res.warning) setError(res.warning);
               } else {
                 setError(res.error);
               }
@@ -878,7 +964,7 @@ function ManualQuoteModal({
   onClose: () => void;
   onSubmit: (
     payload: {
-      name: string; phone: string; email: string; channel: ManualChannel;
+      name: string; org: string; phone: string; email: string; channel: ManualChannel;
       product: string; quantity: string; deliveryDate: string;
       purpose: string; notes: string;
     },
@@ -886,6 +972,7 @@ function ManualQuoteModal({
   ) => void;
 }) {
   const [name, setName] = useState("");
+  const [org, setOrg] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [channel, setChannel] = useState<ManualChannel>("phone");
@@ -931,6 +1018,11 @@ function ManualQuoteModal({
                 ))}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className={lbl}>기관·회사명</label>
+            <input value={org} onChange={(e) => setOrg(e.target.value)} className={field} placeholder="예: 국립중앙과학관 — 같은 기관의 다른 건과 묶입니다" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -995,11 +1087,11 @@ function ManualQuoteModal({
             onClick={() =>
               onSubmit(
                 {
-                  name, phone, email, channel, product, quantity,
+                  name, org, phone, email, channel, product, quantity,
                   deliveryDate, purpose, notes,
                 },
                 () => {
-                  setName(""); setPhone(""); setEmail(""); setProduct("");
+                  setName(""); setOrg(""); setPhone(""); setEmail(""); setProduct("");
                   setQuantity(""); setDeliveryDate(""); setPurpose(""); setNotes("");
                 },
               )

@@ -96,6 +96,45 @@
 - `503`: 영업 파이프라인 마이그레이션(`20261013_sales_pipeline.sql`) 미적용.
 - `dryRun: true` 면 저장하지 않고 계획만 돌려준다: `{ ok, dryRun: true, summary, results }`. merge 대상이 기존 행이면 `existingId`, 같은 배치의 새 행이면 `reason: "같은 배치의 새 리드에 합침"`.
 
+## 주간 발굴 — 엑셀 행 그대로 (`sheet`)
+
+클라우드 루틴 「Paper toy lead discovery」(매주 월 09:00)가 드라이브 `paper_toy_leads_YYYY-MM-DD.xlsx` 를 저장한 **뒤에** 그 주 행을 보낸다.
+루틴에는 저장소가 없어서, 그 주 행 고르기와 칸 매핑은 서버(`src/lib/papertoy-leads.ts`)가 한다.
+
+```json
+{
+  "dryRun": false,
+  "sheet": {
+    "runDate": "2026-11-30",
+    "file": "paper_toy_leads_2026-11-30.xlsx",
+    "rows": [ { "발굴일": "2026-11-30", "트랙": "brand", "기관·기업명": "HDC아이파크몰", "…": "…", "최근 갱신일": "2026-11-30" } ]
+  }
+}
+```
+
+- `leads` 와 `sheet` 는 함께 보낼 수 없다(`400`). `rows` 는 100행까지.
+- 행의 키는 Leads 시트 머리글 그대로(`발굴일`·`트랙`·`기관·기업명`·`카테고리`·`담당자(추정)`·`연락처(전화)`·`이메일`·`제안 IP 아이디어`·`신호 요약`·`출처 URL`·`점수`·`다음 액션`·`최근 갱신일` …).
+- **그 주 행** = `발굴일 == runDate`(신규) 또는 `최근 갱신일 == runDate`(갱신). 나머지는 `sheet.ignoredRows` 로만 세고 버린다 — 시트 전체를 보내도 된다(100행 이내면).
+- 매핑: `org`=기관·기업명, `stage`=`sourced`(발굴), `createdAt`=runDate, `segment`=카테고리(비면 트랙 brand→기업·institution→기관), `subject`=제안 IP 아이디어, `signal`=신호 요약(갱신 행은 `; [runDate]` 뒤의 그 주 몫만), `sourceUrl`=출처 URL, `nextAction`=다음 액션, 담당자·전화·이메일은 있으면.
+- 모든 리드에 `batch = papertoy-weekly:<runDate>` 가 붙는다. 활동 기록 본문 끝에 `[papertoy-weekly:2026-11-30]` 꼬리표로 남는다.
+  - 새 기관: "발굴 리드 등록 · 신호 · 출처 [묶음]"
+  - 있던 기관(Drop 포함): "발굴 신호 2026-11-30 · 신호 · 출처 [묶음]" — 「제안 초안」으로 적지 않는다(보낸 적 없는 제안처럼 읽혀서).
+- **재전송 안전**: 같은 묶음 꼬리표가 이미 있는 리드는 `action: "already"` 로 건너뛴다(아무것도 쓰지 않는다). 루틴이 재시도해도 활동 기록이 두 번 쌓이지 않는다. `summary.already` 로 센다. 확인 조회가 실패하면 넣지 않고 `503`.
+- 응답에 `sheet: { runDate, batch, newRows, updatedRows, ignoredRows }` 가 붙는다.
+
+### 건수 대조 — `GET ?batch=`
+
+```bash
+curl -sS "https://www.papercraft.kr/api/admin/outreach/intake?batch=papertoy-weekly:2026-11-30" \
+  -H "x-intake-token: $OUTREACH_INTAKE_TOKEN"
+# → { ok, batch, records, total, created, merged, duplicateRecords, orgs: [{ id, org, action }] }
+```
+
+엑셀 한 행은 활동 기록 한 줄이 된다. 그래서 **`records`(그 묶음 꼬리표가 붙은 활동 기록 수)가 엑셀의 `newRows + updatedRows` 와 같아야 한다.**
+`total`(기관 수)은 더 작을 수 있다 — 같은 주에 「문경시」「문경시청」 두 행이 오면 한 기관으로 합쳐져 행 2 · 기관 1 이다. 인증은 POST 와 같다.
+재전송 판정은 꼬리표 활동 기록 + `quotes.outreach.batch`(그 묶음으로 만든 행) 둘 다로 한다 — 행만 생기고 활동 기록이 실패한 경우도 다시 쌓이지 않게.
+동시에 두 요청이 들어오면 막지 못한다(잠금 없음) — 호출하는 쪽은 응답을 받기 전에 다시 보내지 않는다.
+
 ## 매일 인테이크 — 리드 한 건
 
 ```bash

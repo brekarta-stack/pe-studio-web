@@ -15,12 +15,13 @@ import { isManualChannel, manualAcquisition } from "@/lib/quote-types";
 import { addActivity } from "@/lib/lead-activities";
 import type { ActivityKind } from "@/lib/lead-activity-types";
 import { clip, isMissingColumnError, LIMITS, nextClosedAt, SALES_PATHS } from "@/lib/outreach";
+import { customerKeyOf } from "@/lib/customer-key";
 
 
 /** 편집 결과 — 클라이언트가 실패를 사용자에게 보여줄 수 있게 예외 대신 값으로 돌려준다 */
-export type ActionResult = { ok: true } | { ok: false; error: string };
+export type ActionResult = { ok: true; warning?: string } | { ok: false; error: string };
 
-function fail(e: unknown): ActionResult {
+function fail(e: unknown): { ok: false; error: string } {
   // PostgREST 오류는 Error 인스턴스가 아니라 {message, code} 객체로 온다
   const msg =
     e instanceof Error
@@ -192,6 +193,8 @@ export async function restoreQuote(id: string): Promise<ActionResult> {
  */
 export async function createManualQuote(input: {
   name: string;
+  /** 기관·회사명 (선택) — 같은 고객 모아 보기의 키가 된다 */
+  org?: string;
   phone: string;
   email: string;
   channel: string;
@@ -214,7 +217,8 @@ export async function createManualQuote(input: {
 
     if (!isManualChannel(input.channel)) throw new Error("접수 경로를 선택하세요.");
 
-    const { error } = await supabaseAdmin.from("quotes").insert({
+    const org = clip(input.org ?? "", LIMITS.org);
+    const { data: inserted, error } = await supabaseAdmin.from("quotes").insert({
       name,
       phone,
       email,
@@ -228,8 +232,27 @@ export async function createManualQuote(input: {
       color_request: "",
       stage: "new",
       acquisition: manualAcquisition(input.channel),
-    });
+    }).select("id").single();
     if (error) throw error;
+
+    /* 기관명·고객 키는 별도 update — 컬럼(20261013)이 없어도 등록 자체는 성공하게 */
+    const orgKey = customerKeyOf({ org, email });
+    if (inserted?.id && (org || orgKey)) {
+      const { error: keyErr } = await supabaseAdmin
+        .from("quotes")
+        .update({ org: org || null, org_key: orgKey || null })
+        .eq("id", inserted.id);
+      if (keyErr) {
+        console.warn("[admin/quotes] 기관명·고객 키 미저장:", keyErr.message);
+        revalidatePath("/admin/quotes");
+        revalidatePath("/admin");
+        // 문의는 등록됐다 — 실패로 돌려주면 같은 문의를 또 넣는다. 기관명만 다시 적게 알린다
+        return {
+          ok: true,
+          warning: `문의는 등록했지만 기관명을 저장하지 못했습니다. 행을 펼쳐 기관명을 다시 적어 주세요. (${keyErr.message})`,
+        };
+      }
+    }
 
     revalidatePath("/admin/quotes");
     revalidatePath("/admin");
@@ -284,6 +307,108 @@ export async function deleteQuoteForever(id: string): Promise<ActionResult> {
     revalidatePath("/admin/quotes");
     revalidatePath("/admin");
     return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * 기관·회사명 지정 — 인바운드 문의에 운영자가 기관명을 적는다.
+ *
+ * 폼에는 기관명 칸이 없어 인바운드의 고객 키는 메일에서 나온다(개인 메일이면 주소 단위).
+ * 기관명을 적으면 키가 정규화 기관명으로 바뀌어 아웃바운드·다른 문의와 같은 기관으로 묶인다.
+ * 비우면 메일에서 다시 만든다.
+ */
+export async function setQuoteOrg(id: string, orgInput: string): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    const org = clip(orgInput, LIMITS.org);
+
+    const { data: row, error: readErr } = await supabaseAdmin
+      .from("quotes")
+      .select("id, org, email, source")
+      .eq("id", id)
+      .maybeSingle();
+    if (readErr) throw readErr;
+    if (!row) throw new Error("문의를 찾을 수 없습니다.");
+    // 아웃바운드 건의 기관명 키는 중복 제안 판정에 쓰인다 — 비우면 같은 기관에 또 제안하게 된다
+    if (!org && row.source === "outbound") {
+      throw new Error("제안 영업에서 온 건은 기관명을 비울 수 없습니다.");
+    }
+
+    const orgKey = customerKeyOf({ org, email: row.email as string | null });
+    const { error } = await supabaseAdmin
+      .from("quotes")
+      .update({ org: org || null, org_key: orgKey || null })
+      .eq("id", id);
+    if (error) throw error;
+
+    if (((row.org as string | null) ?? "") !== org) {
+      await logActivity(id, "system", org ? `기관명: ${org}` : "기관명을 비움");
+    }
+    revalidateSales();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 고객 키 채우기 결과 */
+export type BackfillResult = { ok: true; updated: number; skipped: number } | { ok: false; error: string };
+
+/**
+ * 고객 키가 빈 옛 문의에 키를 채운다 — 이미 키가 있는 건은 건드리지 않는다(아웃바운드 키 보존).
+ * 여러 번 눌러도 안전하다(빈 건만 다룬다). 기관명·메일이 모두 없는 건은 건너뛴다.
+ */
+export async function backfillCustomerKeys(): Promise<BackfillResult> {
+  try {
+    await requireAdmin();
+    // id 순으로 끝까지 훑는다 — 키를 만들 수 없는 행이 앞쪽 한도를 채워도 뒤의 행까지 닿게
+    const PAGE = 1000;
+    const data: { id: string; org: string | null; email: string | null }[] = [];
+    for (let lastId = ""; ; ) {
+      let q = supabaseAdmin.from("quotes").select("id, org, email").is("org_key", null).order("id").limit(PAGE);
+      if (lastId) q = q.gt("id", lastId);
+      const { data: page, error } = await q;
+      if (error) throw error;
+      data.push(...(page ?? []));
+      if (!page || page.length < PAGE) break;
+      lastId = page[page.length - 1].id as string;
+    }
+
+    // 같은 키끼리 모아 한 번에 쓴다 — 행마다 왕복하면 수백 건에서 액션이 느려진다
+    const idsByKey = new Map<string, string[]>();
+    let skipped = 0;
+    for (const r of data) {
+      const key = customerKeyOf({ org: r.org as string | null, email: r.email as string | null });
+      if (!key) {
+        skipped++;
+        continue;
+      }
+      const ids = idsByKey.get(key);
+      if (ids) ids.push(r.id as string);
+      else idsByKey.set(key, [r.id as string]);
+    }
+
+    let updated = 0;
+    // id 목록이 주소(URL)에 실리므로 한 요청에 너무 많이 싣지 않는다
+    const CHUNK = 200;
+    for (const [key, ids] of idsByKey) {
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const chunk = ids.slice(i, i + CHUNK);
+        // 사이에 다른 경로가 키를 채웠으면 덮어쓰지 않는다
+        const { error: upErr } = await supabaseAdmin
+          .from("quotes")
+          .update({ org_key: key })
+          .in("id", chunk)
+          .is("org_key", null);
+        if (upErr) throw upErr;
+        updated += chunk.length;
+      }
+    }
+
+    revalidateSales();
+    return { ok: true, updated, skipped };
   } catch (e) {
     return fail(e);
   }

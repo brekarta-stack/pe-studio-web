@@ -15,9 +15,24 @@ const KST_DATE = new Intl.DateTimeFormat("en-CA", {
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Date → 한국 달력 YYYY-MM-DD */
+/**
+ * Date → 한국 달력 YYYY-MM-DD.
+ * format() 의 구분자·순서는 ICU 판마다 바뀔 수 있어 숫자 조각만 받아 직접 잇는다.
+ */
 export function kstDateKey(d: Date = new Date()): string {
-  return KST_DATE.format(d);
+  const p: Record<string, string> = {};
+  for (const { type, value } of KST_DATE.formatToParts(d)) p[type] = value;
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+/**
+ * Date → 화면용 짧은 한국 날짜 "26. 10. 13.".
+ * toLocaleDateString("ko-KR", { year: "2-digit", … }) 은 ICU 판에 따라 모양이 바뀐다
+ * (Node 24 는 "26. 10. 13.", Node 26(CLDR 49) 은 "26/10/13") — 숫자만 받아 직접 잇는다.
+ */
+export function kstShortDate(d: Date): string {
+  const [y, m, day] = kstDateKey(d).split("-");
+  return `${y.slice(2)}. ${m}. ${day}.`;
 }
 
 /** Date → 한국 달력 YYYY-MM */

@@ -225,7 +225,7 @@ test("summarizeActions", () => {
     [{ org: "소방청" }, { org: "소방청" }, { org: "경찰청" }, { org: " " }],
     [ex({ id: "p", orgKey: "경찰청" })]
   );
-  assert.deepEqual(summarizeActions(actions), { created: 1, merged: 2, skipped: 1 });
+  assert.deepEqual(summarizeActions(actions), { created: 1, merged: 2, already: 0, skipped: 1 });
 });
 
 /* ── activityBodyForDraft ─────────────────────────────────── */
