@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PAGE_META, DOWNLOAD, SITE_URL, OG_IMAGE } from "@/lib/site";
+import { PAGE_META, OG_IMAGE } from "@/lib/site";
 import { publishedPatterns } from "@/lib/pattern-server";
 import Library from "./Library";
 import "./library.css";
@@ -24,22 +24,8 @@ export const metadata: Metadata = {
 
 export default async function Download() {
   const items = await publishedPatterns();
-  const software = {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    name: DOWNLOAD.appNameEn,
-    applicationCategory: "DesignApplication",
-    operatingSystem: "Windows 10, Windows 11",
-    softwareVersion: DOWNLOAD.version,
-    downloadUrl: `${SITE_URL}${DOWNLOAD.href}`,
-    offers: { "@type": "Offer", price: "0", priceCurrency: "KRW" },
-  };
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(software) }}
-      />
       {items.length ? (
         <Library items={items} />
       ) : (
@@ -58,9 +44,6 @@ export default async function Download() {
         <span>
           다른 도안도 찾으시나요? <Link href="/studio">종이모형 스튜디오</Link>
         </span>
-        <a href={DOWNLOAD.href} rel="nofollow">
-          기존 Windows 프로그램 받기 · {DOWNLOAD.fileSize}
-        </a>
         <Link href="/quote">맞춤 제작 문의</Link>
       </div>
     </>
