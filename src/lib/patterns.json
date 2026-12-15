@@ -974,5 +974,605 @@
     "face": false,
     "duplex": 9,
     "revision": "b9677626694c6729"
+  },
+  {
+    "id": "fox",
+    "name": "여우",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      22.7,
+      5.2,
+      11.1
+    ],
+    "feature": "뾰족한 귀와 꼬리",
+    "face": false,
+    "revision": "5e16f0bbefb0ec86"
+  },
+  {
+    "id": "squirrel",
+    "name": "다람쥐",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      17.9,
+      5.2,
+      15.5
+    ],
+    "feature": "등 위로 말린 큰 꼬리",
+    "face": false,
+    "revision": "fd9c5a59140e609c"
+  },
+  {
+    "id": "rhino",
+    "name": "코뿔소",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 11,
+    "size": [
+      17.0,
+      5.2,
+      10.4
+    ],
+    "feature": "콧등에서 솟은 뿔",
+    "face": false,
+    "revision": "bc91aa910872f829"
+  },
+  {
+    "id": "hippo",
+    "name": "하마",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      17.6,
+      6.4,
+      9.1
+    ],
+    "feature": "넓은 입과 튀어나온 두 눈",
+    "face": false,
+    "revision": "8c659c9d45515c89"
+  },
+  {
+    "id": "sheep",
+    "name": "양",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      15.6,
+      8.0,
+      8.5
+    ],
+    "feature": "둥글게 말린 한 쌍의 뿔",
+    "face": false,
+    "revision": "262dfe5ce94f786d"
+  },
+  {
+    "id": "bunnydeer",
+    "name": "꽃사슴",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      15.6,
+      6.3,
+      14.6
+    ],
+    "feature": "가지가 갈라진 뿔",
+    "face": false,
+    "revision": "58cf73ea6db9830c"
+  },
+  {
+    "id": "hedgehog",
+    "name": "고슴도치",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      14.0,
+      5.2,
+      10.4
+    ],
+    "feature": "등을 덮은 세 줄 가시",
+    "face": false,
+    "revision": "49bf22a76ccf9133"
+  },
+  {
+    "id": "koala",
+    "name": "코알라",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 9,
+    "size": [
+      7.2,
+      9.6,
+      10.1
+    ],
+    "feature": "부채처럼 큰 귀와 길쭉한 코",
+    "face": false,
+    "revision": "e342acfda1c9c9ec"
+  },
+  {
+    "id": "lion",
+    "name": "사자",
+    "category": "숲과 들",
+    "pages": 4,
+    "pieces": 11,
+    "size": [
+      17.4,
+      8.1,
+      10.4
+    ],
+    "feature": "얼굴을 감싼 갈기",
+    "face": false,
+    "revision": "58d6a983663d6c79"
+  },
+  {
+    "id": "pig",
+    "name": "아기 돼지",
+    "category": "숲과 들",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      16.3,
+      5.2,
+      11.0
+    ],
+    "feature": "납작한 코와 꼬부랑 꼬리",
+    "face": false,
+    "revision": "474c40dd97fa4c31"
+  },
+  {
+    "id": "owl",
+    "name": "부엉이",
+    "category": "작은 생명",
+    "pages": 2,
+    "pieces": 10,
+    "size": [
+      7.9,
+      9.1,
+      10.6
+    ],
+    "feature": "둥근 눈 테와 뾰족한 깃귀",
+    "face": false,
+    "revision": "a8eb4bc83a66c3df"
+  },
+  {
+    "id": "duck",
+    "name": "오리",
+    "category": "작은 생명",
+    "pages": 2,
+    "pieces": 8,
+    "size": [
+      15.2,
+      10.1,
+      9.7
+    ],
+    "feature": "길고 넓적한 부리",
+    "face": false,
+    "revision": "38adb1bc17ecb1c9"
+  },
+  {
+    "id": "chick",
+    "name": "병아리",
+    "category": "작은 생명",
+    "pages": 2,
+    "pieces": 8,
+    "size": [
+      9.7,
+      10.1,
+      11.6
+    ],
+    "feature": "작은 볏과 짧은 부리",
+    "face": false,
+    "revision": "681796517e873d53"
+  },
+  {
+    "id": "swan",
+    "name": "백조",
+    "category": "작은 생명",
+    "pages": 2,
+    "pieces": 9,
+    "size": [
+      15.2,
+      10.1,
+      14.5
+    ],
+    "feature": "긴 목과 위로 들린 꼬리",
+    "face": false,
+    "revision": "37879ddb53418a9d"
+  },
+  {
+    "id": "frog",
+    "name": "개구리",
+    "category": "작은 생명",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      10.6,
+      10.0,
+      8.2
+    ],
+    "feature": "불룩한 눈과 펼친 물갈퀴",
+    "face": false,
+    "revision": "3851b62c3cfea9ba"
+  },
+  {
+    "id": "crab",
+    "name": "꽃게",
+    "category": "작은 생명",
+    "pages": 2,
+    "pieces": 13,
+    "size": [
+      13.1,
+      14.0,
+      4.6
+    ],
+    "feature": "한 쌍의 집게와 옆으로 뻗은 다리",
+    "face": false,
+    "revision": "bf939e5a0097bc39"
+  },
+  {
+    "id": "octopus",
+    "name": "문어",
+    "category": "작은 생명",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      10.4,
+      9.4,
+      7.8
+    ],
+    "feature": "여덟 다리와 볼록한 머리",
+    "face": false,
+    "revision": "c8f4bc0635a8d307"
+  },
+  {
+    "id": "snail",
+    "name": "달팽이",
+    "category": "작은 생명",
+    "pages": 2,
+    "pieces": 13,
+    "size": [
+      11.0,
+      7.2,
+      9.8
+    ],
+    "feature": "커다란 집과 긴 눈자루",
+    "face": false,
+    "revision": "a4021cb4af0a8224"
+  },
+  {
+    "id": "butterfly",
+    "name": "나비",
+    "category": "작은 생명",
+    "pages": 2,
+    "pieces": 8,
+    "size": [
+      15.6,
+      18.1,
+      4.6
+    ],
+    "feature": "두 쌍의 넓은 날개와 더듬이",
+    "face": false,
+    "revision": "3efa26d11174125e"
+  },
+  {
+    "id": "beetle",
+    "name": "장수풍뎅이",
+    "category": "작은 생명",
+    "pages": 3,
+    "pieces": 11,
+    "size": [
+      16.1,
+      12.2,
+      5.2
+    ],
+    "feature": "위로 휜 뿔과 딱지날개",
+    "face": false,
+    "revision": "f42563259e3254e2"
+  },
+  {
+    "id": "unicorn",
+    "name": "유니콘",
+    "category": "상상과 우주",
+    "pages": 3,
+    "pieces": 12,
+    "size": [
+      15.6,
+      5.2,
+      14.2
+    ],
+    "feature": "이마 위 긴 뿔과 갈기",
+    "face": false,
+    "revision": "f32dcc6dbeabd73d"
+  },
+  {
+    "id": "dragon",
+    "name": "아기 용",
+    "category": "상상과 우주",
+    "pages": 3,
+    "pieces": 12,
+    "size": [
+      19.8,
+      13.7,
+      11.1
+    ],
+    "feature": "박쥐 날개와 뾰족한 꼬리",
+    "face": false,
+    "revision": "264fbb654e2bed71"
+  },
+  {
+    "id": "castle",
+    "name": "숲속 성",
+    "category": "상상과 우주",
+    "pages": 4,
+    "pieces": 13,
+    "size": [
+      9.4,
+      7.9,
+      11.3
+    ],
+    "feature": "네 모퉁이의 뾰족한 망루",
+    "face": false,
+    "revision": "9c0689b330e1279b"
+  },
+  {
+    "id": "wizard",
+    "name": "숲의 마법사",
+    "category": "상상과 우주",
+    "pages": 3,
+    "pieces": 5,
+    "size": [
+      7.2,
+      6.4,
+      16.4
+    ],
+    "feature": "높은 고깔과 길게 기른 수염",
+    "face": false,
+    "revision": "37d7d6b8f5795ab3"
+  },
+  {
+    "id": "ufo",
+    "name": "비행접시",
+    "category": "상상과 우주",
+    "pages": 2,
+    "pieces": 6,
+    "size": [
+      9.5,
+      9.5,
+      7.2
+    ],
+    "feature": "넓은 원반과 세 개의 착륙 다리",
+    "face": false,
+    "revision": "3738553c990a50d7"
+  },
+  {
+    "id": "robot",
+    "name": "탐험 로봇",
+    "category": "상상과 우주",
+    "pages": 3,
+    "pieces": 9,
+    "size": [
+      6.4,
+      8.6,
+      14.1
+    ],
+    "feature": "네모난 얼굴과 머리 위 안테나",
+    "face": false,
+    "revision": "8eddc441c6b02ff2"
+  },
+  {
+    "id": "rover",
+    "name": "달 탐사차",
+    "category": "상상과 우주",
+    "pages": 3,
+    "pieces": 13,
+    "size": [
+      10.8,
+      7.8,
+      9.7
+    ],
+    "feature": "여섯 바퀴와 높은 카메라",
+    "face": false,
+    "revision": "4fc91bb2749093d1"
+  },
+  {
+    "id": "satellite",
+    "name": "인공위성",
+    "category": "상상과 우주",
+    "pages": 3,
+    "pieces": 6,
+    "size": [
+      8.1,
+      23.5,
+      10.5
+    ],
+    "feature": "접시 안테나와 태양 전지판",
+    "face": false,
+    "revision": "304b2fd0dde2f3ae"
+  },
+  {
+    "id": "alien",
+    "name": "외계인",
+    "category": "상상과 우주",
+    "pages": 2,
+    "pieces": 10,
+    "size": [
+      6.2,
+      8.6,
+      15.6
+    ],
+    "feature": "동그란 더듬이와 큰 눈",
+    "face": false,
+    "revision": "672e70a7cfef0359"
+  },
+  {
+    "id": "astronaut",
+    "name": "우주 비행사",
+    "category": "상상과 우주",
+    "pages": 3,
+    "pieces": 8,
+    "size": [
+      8.3,
+      8.6,
+      11.8
+    ],
+    "feature": "헬멧과 등에 멘 산소통",
+    "face": false,
+    "revision": "0a13a391116fc7ae"
+  },
+  {
+    "id": "lighthouse",
+    "name": "바다 등대",
+    "category": "우리 동네",
+    "pages": 3,
+    "pieces": 4,
+    "size": [
+      6.7,
+      6.7,
+      17.3
+    ],
+    "feature": "전망대와 꼭대기의 등불",
+    "face": false,
+    "revision": "7223fbf3c4906bad"
+  },
+  {
+    "id": "mill",
+    "name": "풍차",
+    "category": "우리 동네",
+    "pages": 3,
+    "pieces": 8,
+    "size": [
+      9.4,
+      16.1,
+      19.9
+    ],
+    "feature": "십자로 펼친 네 날개",
+    "face": false,
+    "revision": "a63db0515caa499c"
+  },
+  {
+    "id": "tent",
+    "name": "캠핑 텐트",
+    "category": "우리 동네",
+    "pages": 2,
+    "pieces": 8,
+    "size": [
+      13.2,
+      9.5,
+      11.0
+    ],
+    "feature": "삼각 지붕과 작은 깃발",
+    "face": false,
+    "revision": "97f700f97d6dc524"
+  },
+  {
+    "id": "farmhouse",
+    "name": "농장 오두막",
+    "category": "우리 동네",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      10.1,
+      9.1,
+      11.1
+    ],
+    "feature": "경사진 지붕과 굴뚝",
+    "face": false,
+    "revision": "b7268c4833d9de67"
+  },
+  {
+    "id": "mushroom",
+    "name": "버섯 집",
+    "category": "우리 동네",
+    "pages": 3,
+    "pieces": 8,
+    "size": [
+      9.2,
+      9.2,
+      12.2
+    ],
+    "feature": "둥근 갓과 작은 굴뚝",
+    "face": false,
+    "revision": "6c46448c787adfc2"
+  },
+  {
+    "id": "firetruck",
+    "name": "소방차",
+    "category": "우리 동네",
+    "pages": 4,
+    "pieces": 13,
+    "size": [
+      12.4,
+      7.8,
+      8.7
+    ],
+    "feature": "경광등과 길게 뻗은 사다리",
+    "face": false,
+    "revision": "2c5f652442e1fa0a"
+  },
+  {
+    "id": "dumptruck",
+    "name": "덤프트럭",
+    "category": "우리 동네",
+    "pages": 3,
+    "pieces": 10,
+    "size": [
+      12.4,
+      7.8,
+      7.3
+    ],
+    "feature": "위쪽이 넓은 적재함",
+    "face": false,
+    "revision": "d26be24e146b2627"
+  },
+  {
+    "id": "tractor",
+    "name": "트랙터",
+    "category": "우리 동네",
+    "pages": 4,
+    "pieces": 11,
+    "size": [
+      10.4,
+      8.6,
+      10.1
+    ],
+    "feature": "커다란 뒷바퀴와 높은 운전석",
+    "face": false,
+    "revision": "dd270ad17c69e12e"
+  },
+  {
+    "id": "tram",
+    "name": "노면 전차",
+    "category": "우리 동네",
+    "pages": 4,
+    "pieces": 19,
+    "size": [
+      15.6,
+      7.8,
+      11.9
+    ],
+    "feature": "지붕 위 마름모 집전기",
+    "face": false,
+    "revision": "a4f836da8c4bb0a3"
+  },
+  {
+    "id": "ferry",
+    "name": "여객선",
+    "category": "우리 동네",
+    "pages": 3,
+    "pieces": 8,
+    "size": [
+      14.6,
+      6.2,
+      10.3
+    ],
+    "feature": "두 개의 굴뚝과 앞쪽 조타실",
+    "face": false,
+    "revision": "3829e3b78071acf0"
   }
 ]

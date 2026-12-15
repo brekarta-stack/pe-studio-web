@@ -316,6 +316,30 @@
   font-weight: 650;
   padding: 11px 0 0;
 }
+.pl-license {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  background: #eef3ff;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.pl-license summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 650;
+}
+.pl-license h3,
+.pl-license a {
+  display: block;
+  margin-top: 12px;
+  font-weight: 700;
+}
+.pl-license a {
+  color: var(--blue);
+  text-decoration: underline;
+}
 .pl-detail .pl-hint {
   font-size: 13px;
   margin-top: 14px;

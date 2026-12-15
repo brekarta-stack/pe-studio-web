@@ -37,6 +37,10 @@ const online: Assets = (item, file) =>
   "/api/patterns/" + item.id + "/" + file + "?v=" + item.revision;
 const featured = [
   "trex",
+  "fox",
+  "rover",
+  "butterfly",
+  "firetruck",
   "rabbit",
   "jet",
   "eiffel",
@@ -311,6 +315,28 @@ function Details({
             ))}
           </div>
         )}
+        {!item.face && (
+          <details className="pl-license">
+            <summary>가정·학교 무상 수업용 · 이용 조건 보기</summary>
+            <h3>PE Studio 가정·학교 이용허락 1.0</h3>
+            <p>
+              주식회사 스테이지는 이 도안과 설명서를 가정에서 취미로 만들거나
+              학교에서 학생에게 별도 비용을 받지 않는 수업에 쓸 수 있도록
+              무료로 허락합니다. 교사는 수업에 필요한 수량만큼 인쇄해 학생에게
+              나눠 줄 수 있습니다.
+            </p>
+            <p>
+              직접 색칠하고 꾸민 완성품의 사진은 비영리 목적으로 공유할 수
+              있습니다. 도안을 소개할 때는 파일 대신 도안실 링크를 공유해 주세요.
+            </p>
+            <p>
+              원본·수정본의 재배포와 온라인 게시, 유료 수업, 기관 행사,
+              기업 홍보, 키트·완성품 판매는 사전에 회사의 서면 허락을 받아 주세요.
+              법령에서 허용하는 이용은 이 조건으로 제한하지 않습니다.
+            </p>
+            <a href="/quote">기관·상업 이용 문의</a>
+          </details>
+        )}
         <button
           className="pl-primary"
           disabled={pending}
@@ -407,7 +433,7 @@ export default function Library({
       <div className="pl-intro">
         <div>
           <h1>종이모형 도안실</h1>
-          <p>만들고 싶은 모형을 고르고 A4 용지에 바로 인쇄하세요.</p>
+          <p>A4 용지에 인쇄하세요. 작은 조각은 어른과 함께 잘라 주세요.</p>
         </div>
         <label>
           <Icon name="search" />

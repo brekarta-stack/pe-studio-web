@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 // Local integration only. Never run through the production download quota.
 const origin = "http://127.0.0.1:" + Number(process.argv[2] || 3765);
-const full = process.argv[3] === "64";
+const full = process.argv[3] === "104";
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
 });
@@ -15,7 +15,7 @@ try {
     await page.route("**/api/track", (route) => route.fulfill({ status: 204 }));
     await page.goto(origin + "/download");
     const cards = page.locator(".pl-grid button");
-    assert.equal(await cards.count(), full ? 64 : 37);
+    assert.equal(await cards.count(), full ? 104 : 77);
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth),
       width,
@@ -58,7 +58,7 @@ try {
     if (width === 390) await page.keyboard.press("Escape");
     await search.fill("모형없음");
     await page.getByText("전체 도안 보기").click();
-    assert.equal(await cards.count(), full ? 64 : 37);
+    assert.equal(await cards.count(), full ? 104 : 77);
     for (const path of [
       "foo/print.pdf",
       "car/face.pdf",
