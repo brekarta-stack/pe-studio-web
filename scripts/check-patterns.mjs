@@ -21,6 +21,14 @@ try {
       width,
     );
     const search = page.getByRole("searchbox");
+    for (const [group, name, count] of [["동물", "여우", 30], ["탈것", "소방차", 17]]) {
+      await page.locator(".pl-tabs button").filter({ hasText: group }).click();
+      assert.equal(await cards.count(), count);
+      await search.fill(name);
+      assert.equal(await cards.count(), 1);
+      await search.fill("");
+    }
+    await page.locator(".pl-tabs button").first().click();
     if (width === 390) {
       await search.fill(full ? "하치와레" : "토끼");
       await cards.first().click();

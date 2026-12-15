@@ -57,6 +57,14 @@ function priority(id: string) {
   const n = featured.indexOf(id);
   return n < 0 ? 100 : n;
 }
+const vehicles = new Set(["firetruck", "dumptruck", "tractor", "tram", "ferry", "rover", "ufo"]);
+function categories(item: Pattern) {
+  if (item.category === "숲과 들" || item.category === "작은 생명") {
+    return [item.category, "동물"];
+  }
+  return vehicles.has(item.id) ? [item.category, "탈것"] : [item.category];
+}
+
 const clean = (text: string) => text.toLowerCase().replace(/\s/g, "");
 function Modal({
   title,
@@ -412,8 +420,8 @@ export default function Library({
   const groups = ["전체", ...new Set(all.map((x) => x.category))];
   const visible = all.filter(
     (x) =>
-      (category === "전체" || category === x.category) &&
-      clean(x.name + x.category + x.id + x.feature).includes(clean(query)),
+      (category === "전체" || categories(x).includes(category)) &&
+      clean(x.name + categories(x).join("") + x.id + x.feature).includes(clean(query)),
   );
   const current = visible.find((x) => x.id === selected) ?? visible[0];
   const detail = current && (
@@ -460,7 +468,7 @@ export default function Library({
             <small>
               {g === "전체"
                 ? all.length
-                : all.filter((x) => x.category === g).length}
+                : all.filter((x) => categories(x).includes(g)).length}
             </small>
           </button>
         ))}
