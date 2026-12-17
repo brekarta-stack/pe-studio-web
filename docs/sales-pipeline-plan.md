@@ -114,7 +114,7 @@ stageGroup(stage) → "outreach" | "active" | "done"
 | B | 제안 영업 보드 + 활동 기록 | `/admin/outreach` page·actions, `OutreachBoard.tsx`, `ActivityTimeline.tsx`, `setQuoteStage` 가 `stage_changed_at`/`closed_at`/활동을 함께 쓰도록 | 보드에서 등록→발송→팔로업→전환→Drop 전 과정 동작 |
 | C | 활성 큐 분리 · 완료 · 월 정산 · Drop 사유 · 대시보드 · 날개 · setup | `/admin/quotes` 필터·정렬, `/admin/completed`, `/admin/settlements`, `drops` 사유, `AdminShell` NAV, `page.tsx` 타일, `setup`·`migrate` 등록 | 세 화면이 같은 표를 겹치지 않게 나눠 보임 |
 | D | 기존 자산 이관 · 인테이크 API | `/api/admin/outreach/intake`(기관 단위 병합), `scripts/import-outreach.mjs`(payload.json 을 청크로 POST). payload 는 일회성 빌더(세션 스크래치, agents-bd md 110건 + review/published JSON + 드라이브 덱 목록 → `{leads}`)로 만든다 — 109건이 기관 52곳으로 묶이고 57건은 이전 초안 활동으로 남는 것을 로컬 dry-run 으로 확인 | 운영 dry-run 결과 표 확인 후 실제 삽입 |
-| E | 검수·배포·적용 | judge(read-only, `backoffice-console/references/review-gate.md`) → 지적 수정 → lint·build → commit/push → `vercel deploy --prod` → 마이그레이션 실행 → 이관 스크립트 → 화면 확인 | 운영 URL 에서 네 화면이 뜨고 이관 데이터가 보임 |
+| E | 검수·배포·적용 | judge(read-only, `backoffice-console/references/review-gate.md`) → 지적 수정 → lint·build → commit/push → 다음 묶음 배포(AGENTS.md 「배포」) → 마이그레이션 실행 → 이관 스크립트 → 화면 확인 | 운영 URL 에서 네 화면이 뜨고 이관 데이터가 보임 |
 
 ## 6. 지키는 규칙 (backoffice-console 게이트에서 발췌)
 

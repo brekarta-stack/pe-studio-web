@@ -67,7 +67,7 @@ vercel env add SLACK_SIGNING_SECRET production
 vercel env add SLACK_BOT_TOKEN production
 ```
 
-환경변수를 넣은 뒤에는 **다시 배포해야** 반영된다 (`vercel deploy --prod`, 약 7분).
+환경변수를 넣은 뒤에는 **다시 배포해야** 반영된다 (다음 묶음 배포 시각에 나간다. 급하면 대표님 명령으로 `scripts/deploy-batch.sh` — AGENTS.md 「배포」).
 
 ### 2. Slack 앱
 
