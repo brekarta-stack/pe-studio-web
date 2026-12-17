@@ -21,6 +21,8 @@ unset VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_AUTOMATION_BYPASS_SECRET
 SCOPE=brekarta-1023s-projects
 PROJECT=actioncraft-web
 HOST=www.papercraft.kr
+# 운영 주소 전부 — promote 가 일부만 옮기고 실패해도 알아채게 하나하나 본다.
+HOSTS=(www.papercraft.kr papercraft.kr www.actioncraft.co.kr actioncraft.co.kr)
 # 배포 없이 넘어가는 변경: 문서 · 시험 · 에이전트 도구 · GitHub 작업 · 맨 위의 .md
 NO_DEPLOY=(':(exclude)docs' ':(exclude)tests' ':(exclude)_bmad' ':(exclude).claude' ':(exclude).agents' ':(exclude).github' ':(exclude,glob)*.md')
 STATE="$HOME/.agent-state/papercraft-deploy"
@@ -44,17 +46,19 @@ trap cleanup EXIT
 mkdir -p "$STATE" "$WORK/link"
 (cd "$WORK/link" && vercel link --yes --project "$PROJECT" --scope "$SCOPE" >/dev/null 2>&1) || { note "✗ Vercel 프로젝트 $PROJECT 에 연결하지 못했다"; exit 4; }
 in_link() { (cd "$WORK/link" && "$@"); }
-live_id() { in_link vercel inspect "$HOST" --scope "$SCOPE" --json 2>/dev/null | json 'd.id'; }
+live_id() { in_link vercel inspect "${1:-$HOST}" --scope "$SCOPE" --json 2>/dev/null | json 'd.id'; }
 sha_of() { in_link vercel api "/v13/deployments/$1" --scope "$SCOPE" 2>/dev/null | json 'd.meta?.githubCommitSha??d.meta?.gitCommitSha'; }
 live() { local id; id="$(live_id)" || return 1; echo "$id $(sha_of "$id" || true)"; }
-# 주소가 그 배포 · main 커밋이고 첫 화면이 200 인가.
+# 운영 주소 전부가 그 배포 · main 커밋이고 첫 화면이 200 인가.
 verify() {
-  local got c; got="$(live || true)"
+  local got c h; got="$(live || true)"
   [ "$got" = "$1 $MAIN" ] || { echo "$HOST 가 ${got:-읽지 못함} (기대 $1 $MAIN)"; return 1; }
+  for h in "${HOSTS[@]}"; do got="$(live_id "$h" || true)"; [ "$got" = "$1" ] || { echo "$h 가 ${got:-읽지 못함} (기대 $1)"; return 1; }; done
   c="$("${CURL[@]}" -o /dev/null -w '%{http_code}' "https://$HOST/" || echo 000)"
   [ "$c" = 200 ] || { echo "https://$HOST/ → $c"; return 1; }
 }
 
+case "${1:-}" in ""|--check) ;; *) echo "쓰는 법: scripts/deploy-batch.sh [--check]  (같은 커밋을 다시 올리려면 FORCE=1)" >&2; exit 2 ;; esac
 git fetch -q origin
 MAIN="$(git rev-parse origin/main)"
 HANDLED="$(cat "$STATE/handled" 2>/dev/null || true)"
@@ -79,6 +83,17 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   rm -rf "$LOCK"; mkdir "$LOCK" || exit 0
 fi
 LOCKED=1; echo $$ > "$LOCK/pid"
+
+# 앞 회차가 확인에 실패하고 되돌리지도 못했으면(rollback = "실패한 배포 앞 배포") 먼저 되돌린다.
+if read -r BAD_ID GOOD_ID < "$STATE/rollback" 2>/dev/null; then
+  if [ "$(live_id || true)" = "$BAD_ID" ]; then
+    in_link vercel promote "$GOOD_ID" --yes --scope "$SCOPE" >/dev/null 2>&1 || true
+    [ "$(live_id || true)" = "$GOOD_ID" ] || { note_once rollback "$BAD_ID" "✗ 운영이 아직 확인에 실패한 $BAD_ID 다 — $GOOD_ID 로 되돌리지 못했다. 잠시 뒤 다시 해 본다(직접: vercel promote $GOOD_ID --scope $SCOPE)"; retry_exit; }
+    rm -f "$STATE/rollback"
+    note "✓ 운영을 앞 배포 $GOOD_ID 로 되돌렸다(확인에 실패했던 $BAD_ID). 그 커밋은 다음 시각에 다시 해 본다"; exit 1
+  fi
+  rm -f "$STATE/rollback"
+fi
 
 [ -n "${PREV_ID:-}" ] || { note_once read "$MAIN" "✗ 운영 배포를 읽지 못했다 — 잠시 뒤 · 다음 시각에 다시 해 본다"; retry_exit; }
 if [ "${FORCE:-}" != 1 ]; then
@@ -105,12 +120,17 @@ fi
 ID="$(json '(d.deployment??d).id' < "$WORK/deploy.json")" || { note "✗ 배포 id 를 읽지 못했다 — scripts/deploy-batch.sh --check 로 본다"; exit 1; }
 [ "$(sha_of "$ID" || true)" = "$MAIN" ] || { note "✗ 새 배포 $ID 의 커밋이 $(short "$MAIN") 가 아니라 주소를 옮기지 않았다"; exit 1; }
 [ "$(live_id || true)" = "$PREV_ID" ] || { note "⚠ 빌드하는 동안 운영 주소가 $PREV_ID 에서 바뀌어 $(short "$MAIN")($ID)로 옮기지 않았다 — 다음 시각에 다시 본다"; exit 1; }
-in_link vercel promote "$ID" --yes --scope "$SCOPE" > "$WORK/promote.log" 2>&1 || cat "$WORK/promote.log"
-if ! why="$(verify "$ID")"; then
+why=""
+in_link vercel promote "$ID" --yes --scope "$SCOPE" > "$WORK/promote.log" 2>&1 || why="promote 실패: $(tail -2 "$WORK/promote.log" | tr '\n' ' ')"
+if [ -n "$why" ] || ! why="$(verify "$ID")"; then
   now="$(live_id || true)"
   if [ "$now" = "$ID" ] || [ "$now" = "$PREV_ID" ]; then in_link vercel promote "$PREV_ID" --yes --scope "$SCOPE" >/dev/null 2>&1 || true; now="$(live_id || true)"; fi
-  note "✗ $(short "$MAIN") 확인 실패($why) — 앞 배포 $PREV_ID 로 $([ "$now" = "$PREV_ID" ] && echo 되돌렸다 || echo "되돌리지 못했다. vercel promote $PREV_ID --scope $SCOPE 를 직접")"
-  exit 1
+  if [ "$now" = "$PREV_ID" ]; then
+    note "✗ $(short "$MAIN") 확인 실패($why) — 앞 배포 $PREV_ID 로 되돌렸다"; exit 1
+  fi
+  echo "$ID $PREV_ID" > "$STATE/rollback"   # 다음 회차가 먼저 되돌린다
+  note "✗ $(short "$MAIN") 확인 실패($why) — 앞 배포 $PREV_ID 로 되돌리지 못했다. 잠시 뒤 다시 해 본다(직접: vercel promote $PREV_ID --scope $SCOPE)"
+  exit 5
 fi
 echo "$MAIN" > "$STATE/handled"
 rm -f "$STATE"/*.alerted

@@ -9,17 +9,23 @@ notify() { "$HOME/agents-bd/bin/agent-log" "papercraft 묶음 배포 · ✗ $1 �
 # 잠에서 깬 맥이 놓친 회차를 뒤늦게 돌리지 않는다 — 정해진 시각(09·13·17·21시) 뒤 20분 안에만 돈다.
 case "$(date +%H)" in 09|13|17|21) [ "$(date +%M)" -lt 20 ] ;; *) false ;; esac || { echo "[$(date '+%F %T')] 정해진 배포 시각이 아니라 건너뛴다"; exit 0; }
 cd "$CLONE" 2>/dev/null || { notify "전용 클론 $CLONE 이 없다. main 을 합쳐도 운영에 나가지 않는다"; exit 4; }
-if ! { git fetch -q origin && git reset -q --hard origin/main; }; then
+# 가져오기 · Vercel 연결 같은 잠깐의 실패는 이 회차 안에서 10분 간격으로 세 번까지 해 본다.
+synced=0
+for try in 1 2 3; do
+  if git fetch -q origin && git reset -q --hard origin/main; then synced=1; break; fi
+  [ "$try" -lt 3 ] && { echo "[$(date '+%F %T')] 가져오기 실패 — 10분 뒤 다시"; sleep 600; }
+done
+if [ "$synced" != 1 ]; then
   notify "전용 클론을 origin/main 으로 맞추지 못했다(네트워크 · 인증). 이번 시각은 건너뛴다"; exit 4
 fi
 # 이 방식을 들인 커밋이 main 에 오기 전에는 깃 연동이 배포한다 — 할 일이 없다.
 [ -f scripts/deploy-batch.sh ] || { echo "[$(date '+%F %T')] main 에 scripts/deploy-batch.sh 가 아직 없다 — 건너뛴다"; exit 0; }
-# 잠깐의 실패(종료 5 — 읽기 · 빌드)면 같은 회차 안에서 10분 뒤 두 번까지 다시 해 본다 — 21시 실패가 다음 날 09시로
+# 잠깐의 실패(종료 5 — 읽기 · 빌드, 4 — Vercel 연결)면 같은 회차 안에서 10분 뒤 두 번까지 다시 해 본다 — 21시 실패가 다음 날 09시로
 # 밀리지 않게. 몇 번 해 봤는지는 스크립트가 main 마다 세어 고장 난 커밋을 시각마다 거듭 빌드하지 않는다.
 for try in 1 2 3; do
   /bin/bash scripts/deploy-batch.sh
   rc=$?
-  [ "$rc" = 5 ] && [ "$try" -lt 3 ] || break
+  { [ "$rc" = 5 ] || [ "$rc" = 4 ]; } && [ "$try" -lt 3 ] || break
   echo "[$(date '+%F %T')] 잠깐의 실패 — 10분 뒤 다시 해 본다($try/3)"; sleep 600
 done
 # 0 끝 · 5 잠깐의 실패 · 1 실패(스크립트가 이미 알림) · 4 Vercel 연결 실패(이미 알림). 그 밖은 스크립트가 깨진 것이다.
