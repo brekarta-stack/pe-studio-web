@@ -34,7 +34,7 @@ note() { say "$1"; "$AGENT_LOG" "papercraft 묶음 배포 · $1" >/dev/null 2>&1
 note_once() { local f="$STATE/$1.alerted"; [ "$(cat "$f" 2>/dev/null)" = "$2" ] && { say "$3"; return; }; echo "$2" > "$f"; note "$3"; }
 # 잠깐의 실패(읽기 · 빌드)는 같은 main 에 세 번까지 종료 5 로 끝낸다 — 래퍼가 10분 뒤 다시 부른다. 그 뒤로는 1
 # (다음 시각에 한 번씩). 고장 난 커밋을 시각마다 세 번씩 빌드하지 않게 main 마다 센다.
-retry_exit() { local n; n="$(awk -v m="$MAIN" '$1==m{print $2}' "$STATE/tries" 2>/dev/null)"; n=$((${n:-0} + 1)); echo "$MAIN $n" > "$STATE/tries"; [ "$n" -lt 3 ] && exit 5; exit 1; }
+retry_exit() { local n; n="$(awk -v m="$MAIN" '$1==m{print $2}' "$STATE/tries" 2>/dev/null || true)"; n=$((${n:-0} + 1)); echo "$MAIN $n" > "$STATE/tries"; [ "$n" -lt 3 ] && exit 5; exit 1; }
 json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let v;try{v=new Function("d","return "+process.argv[1])(JSON.parse(s))}catch{process.exit(1)}if(v==null||v==="")process.exit(1);console.log(v)})' "$1"; }
 short() { echo "${1:0:7}"; }
 docs_only() { local f; f="$(git diff --no-renames --name-only "$1" "$2" -- . "${NO_DEPLOY[@]}")" || return 1; [ -z "$f" ]; }
@@ -48,19 +48,23 @@ mkdir -p "$STATE" "$WORK/link"
 in_link() { (cd "$WORK/link" && "$@"); }
 live_id() { in_link vercel inspect "${1:-$HOST}" --scope "$SCOPE" --json 2>/dev/null | json 'd.id'; }
 sha_of() { in_link vercel api "/v13/deployments/$1" --scope "$SCOPE" 2>/dev/null | json 'd.meta?.githubCommitSha??d.meta?.gitCommitSha'; }
-live() { local id; id="$(live_id)" || return 1; echo "$id $(sha_of "$id" || true)"; }
+# 커밋 기록이 없는 배포(손으로 올린 판)는 빈 커밋으로, 조회 자체가 실패하면 실패로 낸다 — 갈래 판으로 오판하지 않게.
+live() { local id meta; id="$(live_id)" || return 1; meta="$(in_link vercel api "/v13/deployments/$id" --scope "$SCOPE" 2>/dev/null)" || return 1; echo "$id $(echo "$meta" | json 'd.meta?.githubCommitSha??d.meta?.gitCommitSha' || true)"; }
+# 운영 주소 전부가 그 배포를 가리키는가.
+all_on() { local h; for h in "${HOSTS[@]}"; do [ "$(live_id "$h" || true)" = "$1" ] || return 1; done; }
 # 운영 주소 전부가 그 배포 · main 커밋이고 첫 화면이 200 인가.
 verify() {
   local got c h; got="$(live || true)"
   [ "$got" = "$1 $MAIN" ] || { echo "$HOST 가 ${got:-읽지 못함} (기대 $1 $MAIN)"; return 1; }
-  for h in "${HOSTS[@]}"; do got="$(live_id "$h" || true)"; [ "$got" = "$1" ] || { echo "$h 가 ${got:-읽지 못함} (기대 $1)"; return 1; }; done
+  all_on "$1" || { echo "운영 주소 가운데 $1 이 아닌 것이 있다"; return 1; }
   c="$("${CURL[@]}" -o /dev/null -w '%{http_code}' "https://$HOST/" || echo 000)"
   [ "$c" = 200 ] || { echo "https://$HOST/ → $c"; return 1; }
 }
 
 case "${1:-}" in ""|--check) ;; *) echo "쓰는 법: scripts/deploy-batch.sh [--check]  (같은 커밋을 다시 올리려면 FORCE=1)" >&2; exit 2 ;; esac
-git fetch -q origin
-MAIN="$(git rev-parse origin/main)"
+# 래퍼는 가져온 main 을 MAIN_PIN 으로 넘긴다 — 다시 가져오지 않고, 같은 시각 안의 재시도도 그 커밋만 올린다.
+if [ -n "${MAIN_PIN:-}" ]; then MAIN="$MAIN_PIN"
+else git fetch -q origin || { say "origin 을 가져오지 못했다"; exit 4; }; MAIN="$(git rev-parse origin/main)"; fi
 HANDLED="$(cat "$STATE/handled" 2>/dev/null || true)"
 read -r PREV_ID PREV_SHA <<<"$(live || echo "")"
 
@@ -86,9 +90,11 @@ LOCKED=1; echo $$ > "$LOCK/pid"
 
 # 앞 회차가 확인에 실패하고 되돌리지도 못했으면(rollback = "실패한 배포 앞 배포") 먼저 되돌린다.
 if read -r BAD_ID GOOD_ID < "$STATE/rollback" 2>/dev/null; then
-  if [ "$(live_id || true)" = "$BAD_ID" ]; then
+  now="$(live_id)" || { say "운영 주소를 읽지 못해 되돌리기를 미룬다"; exit 5; }
+  # 대표 주소가 실패한 배포이거나, 앞 배포인데 일부 주소만 남았을 때 — 다른 배포로 바뀌었으면 사람이 올린 것이라 둔다.
+  if [ "$now" = "$BAD_ID" ] || { [ "$now" = "$GOOD_ID" ] && ! all_on "$GOOD_ID"; }; then
     in_link vercel promote "$GOOD_ID" --yes --scope "$SCOPE" >/dev/null 2>&1 || true
-    [ "$(live_id || true)" = "$GOOD_ID" ] || { note_once rollback "$BAD_ID" "✗ 운영이 아직 확인에 실패한 $BAD_ID 다 — $GOOD_ID 로 되돌리지 못했다. 잠시 뒤 다시 해 본다(직접: vercel promote $GOOD_ID --scope $SCOPE)"; retry_exit; }
+    all_on "$GOOD_ID" || { note_once rollback "$BAD_ID" "✗ 운영이 아직 확인에 실패한 $BAD_ID 다 — $GOOD_ID 로 되돌리지 못했다. 잠시 뒤 다시 해 본다(직접: vercel promote $GOOD_ID --scope $SCOPE)"; retry_exit; }
     rm -f "$STATE/rollback"
     note "✓ 운영을 앞 배포 $GOOD_ID 로 되돌렸다(확인에 실패했던 $BAD_ID). 그 커밋은 다음 시각에 다시 해 본다"; exit 1
   fi
@@ -110,10 +116,12 @@ if [ "${FORCE:-}" != 1 ]; then
 fi
 
 say "$(short "$PREV_SHA") → $(short "$MAIN") 배포"
+# FORCE=1(환경변수만 바꿔 다시 올릴 때)은 Vercel 이 앞 빌드를 다시 쓰지 않게 --force 로 새로 빌드한다.
+REBUILD=(); [ "${FORCE:-}" != 1 ] || REBUILD=(--force)
 git worktree add -q --detach "$WORK/tree" "$MAIN"
 (cd "$WORK/tree" && vercel link --yes --project "$PROJECT" --scope "$SCOPE" >/dev/null 2>&1) || { note "✗ 배포 폴더를 Vercel 에 연결하지 못했다"; exit 4; }
 # 주소를 옮기지 않고 만든다 — 빌드가 실패해도, 그 사이 사람이 다른 판을 올려도 운영은 그대로다.
-if ! (cd "$WORK/tree" && vercel deploy --prod --skip-domain --yes --json --scope "$SCOPE") > "$WORK/deploy.json" 2> "$WORK/deploy.log"; then
+if ! (cd "$WORK/tree" && vercel deploy --prod --skip-domain --yes --json --scope "$SCOPE" ${REBUILD[@]+"${REBUILD[@]}"}) > "$WORK/deploy.json" 2> "$WORK/deploy.log"; then
   note_once fail "$MAIN" "✗ $(short "$MAIN") 빌드 · 배포가 실패했다(운영은 $(short "$PREV_SHA") 그대로). 잠시 뒤 · 다음 시각에 다시 해 본다. 끝: $(tail -3 "$WORK/deploy.log" | tr '\n' ' ')"
   retry_exit
 fi
@@ -124,8 +132,8 @@ why=""
 in_link vercel promote "$ID" --yes --scope "$SCOPE" > "$WORK/promote.log" 2>&1 || why="promote 실패: $(tail -2 "$WORK/promote.log" | tr '\n' ' ')"
 if [ -n "$why" ] || ! why="$(verify "$ID")"; then
   now="$(live_id || true)"
-  if [ "$now" = "$ID" ] || [ "$now" = "$PREV_ID" ]; then in_link vercel promote "$PREV_ID" --yes --scope "$SCOPE" >/dev/null 2>&1 || true; now="$(live_id || true)"; fi
-  if [ "$now" = "$PREV_ID" ]; then
+  if [ "$now" = "$ID" ] || [ "$now" = "$PREV_ID" ]; then in_link vercel promote "$PREV_ID" --yes --scope "$SCOPE" >/dev/null 2>&1 || true; fi
+  if all_on "$PREV_ID"; then
     note "✗ $(short "$MAIN") 확인 실패($why) — 앞 배포 $PREV_ID 로 되돌렸다"; exit 1
   fi
   echo "$ID $PREV_ID" > "$STATE/rollback"   # 다음 회차가 먼저 되돌린다

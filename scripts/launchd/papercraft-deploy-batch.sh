@@ -21,9 +21,9 @@ fi
 # 이 방식을 들인 커밋이 main 에 오기 전에는 깃 연동이 배포한다 — 할 일이 없다.
 [ -f scripts/deploy-batch.sh ] || { echo "[$(date '+%F %T')] main 에 scripts/deploy-batch.sh 가 아직 없다 — 건너뛴다"; exit 0; }
 # 잠깐의 실패(종료 5 — 읽기 · 빌드, 4 — Vercel 연결)면 같은 회차 안에서 10분 뒤 두 번까지 다시 해 본다 — 21시 실패가 다음 날 09시로
-# 밀리지 않게. 몇 번 해 봤는지는 스크립트가 main 마다 세어 고장 난 커밋을 시각마다 거듭 빌드하지 않는다.
+# 밀리지 않게. 다시 할 때도 처음 가져온 main(MAIN_PIN)만 올린다. 몇 번 해 봤는지는 스크립트가 main 마다 세어 고장 난 커밋을 시각마다 거듭 빌드하지 않는다.
 for try in 1 2 3; do
-  /bin/bash scripts/deploy-batch.sh
+  MAIN_PIN="$(git rev-parse HEAD)" /bin/bash scripts/deploy-batch.sh
   rc=$?
   { [ "$rc" = 5 ] || [ "$rc" = 4 ]; } && [ "$try" -lt 3 ] || break
   echo "[$(date '+%F %T')] 잠깐의 실패 — 10분 뒤 다시 해 본다($try/3)"; sleep 600
