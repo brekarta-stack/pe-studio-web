@@ -56,9 +56,10 @@ hosts_in() { local h i; for h in "${HOSTS[@]}"; do i="$(live_id "$h")" || return
 # 운영 주소 전부가 그 배포를 가리키는가.
 all_on() { local h; for h in "${HOSTS[@]}"; do [ "$(live_id "$h" || true)" = "$1" ] || return 1; done; }
 # 운영 주소 전부가 그 배포 · main 커밋이고 첫 화면이 200 인가.
+# verify 배포id [커밋 — 없으면 main]
 verify() {
-  local got c h; got="$(live || true)"
-  [ "$got" = "$1 $MAIN" ] || { echo "$HOST 가 ${got:-읽지 못함} (기대 $1 $MAIN)"; return 1; }
+  local got c h want="${2:-$MAIN}"; got="$(live || true)"
+  [ "$got" = "$1 $want" ] || { echo "$HOST 가 ${got:-읽지 못함} (기대 $1 $want)"; return 1; }
   all_on "$1" || { echo "운영 주소 가운데 $1 이 아닌 것이 있다"; return 1; }
   c="$("${CURL[@]}" -o /dev/null -w '%{http_code}' "https://$HOST/" || echo 000)"
   [ "$c" = 200 ] || { echo "https://$HOST/ → $c"; return 1; }
@@ -94,11 +95,12 @@ LOCKED=1; echo $$ > "$LOCK/pid"
 
 # 되돌리기 기록(rollback = "새 배포 앞 배포")은 주소를 옮기기 전에 적고 확인이 끝나면 지운다. 남아 있으면 앞 회차가
 # 주소를 옮긴 뒤 확인 · 되돌리기를 끝내지 못한 것이다 — 그것부터 마무리한다.
-if read -r BAD_ID GOOD_ID < "$STATE/rollback" 2>/dev/null; then
+if read -r BAD_ID GOOD_ID BAD_SHA < "$STATE/rollback" 2>/dev/null; then
   r=0; hosts_in "$BAD_ID" "$GOOD_ID" || r=$?
   [ "$r" != 2 ] || { say "운영 주소를 읽지 못해 되돌리기를 미룬다"; exit 5; }
-  if [ "$r" = 1 ]; then rm -f "$STATE/rollback"; say "운영 주소에 다른 배포가 있어(사람이 올린 판) 되돌리기 기록만 지운다"; exit 1; fi
-  if all_on "$BAD_ID" && verify "$BAD_ID" >/dev/null; then rm -f "$STATE/rollback"   # 확인 전에 끊겼을 뿐 — 그대로 둔다
+  # 다른 배포가 섞였다 — 사람이 옮긴 주소를 덮지 않고, 실패한 배포가 남았을 수 있으니 기록을 두고 알린다.
+  [ "$r" != 1 ] || { note_once rollback-mixed "$BAD_ID" "⚠ 운영 주소에 $BAD_ID · $GOOD_ID 가 아닌 배포가 섞여 자동으로 되돌리지 않는다 — 사람이 본다(다 정리되면 $STATE/rollback 을 지운다)"; exit 1; }
+  if all_on "$BAD_ID" && verify "$BAD_ID" "${BAD_SHA:-$MAIN}" >/dev/null; then rm -f "$STATE/rollback"   # 확인 전에 끊겼을 뿐 — 그대로 둔다
   elif ! all_on "$GOOD_ID"; then
     in_link vercel promote "$GOOD_ID" --yes --scope "$SCOPE" >/dev/null 2>&1 || true
     all_on "$GOOD_ID" || { note_once rollback "$BAD_ID" "✗ 운영이 아직 확인에 실패한 $BAD_ID 다 — $GOOD_ID 로 되돌리지 못했다. 잠시 뒤 다시 해 본다(직접: vercel promote $GOOD_ID --scope $SCOPE)"; retry_exit; }
@@ -139,7 +141,7 @@ got="$(sha_of "$ID")" || { note_once read "$MAIN" "✗ 새 배포 $ID 의 커밋
 got="$(live_id)" || { note_once read "$MAIN" "✗ 운영 주소를 읽지 못했다 — 잠시 뒤 다시 해 본다"; retry_exit; }
 [ "$got" = "$PREV_ID" ] || { note "⚠ 빌드하는 동안 운영 주소가 $PREV_ID 에서 바뀌어 $(short "$MAIN")($ID)로 옮기지 않았다 — 다음 시각에 다시 본다"; exit 1; }
 why=""
-echo "$ID $PREV_ID" > "$STATE/rollback"   # 주소를 옮긴 뒤 끊겨도 다음 회차가 확인 · 되돌리기를 이어 하게 먼저 적는다
+echo "$ID $PREV_ID $MAIN" > "$STATE/rollback"   # 주소를 옮긴 뒤 끊겨도 다음 회차가 확인 · 되돌리기를 이어 하게 먼저 적는다
 in_link vercel promote "$ID" --yes --scope "$SCOPE" > "$WORK/promote.log" 2>&1 || why="promote 실패: $(tail -2 "$WORK/promote.log" | tr '\n' ' ')"
 if [ -n "$why" ] || ! why="$(verify "$ID")"; then
   now="$(live_id || true)"

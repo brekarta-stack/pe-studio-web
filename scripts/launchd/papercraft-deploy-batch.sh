@@ -10,10 +10,12 @@ notify() { "$HOME/agents-bd/bin/agent-log" "papercraft 묶음 배포 · ✗ $1 �
 case "$(date +%H)" in 09|13|17|21) [ "$(date +%M)" -lt 20 ] ;; *) false ;; esac || { echo "[$(date '+%F %T')] 정해진 배포 시각이 아니라 건너뛴다"; exit 0; }
 cd "$CLONE" 2>/dev/null || { notify "전용 클론 $CLONE 이 없다. main 을 합쳐도 운영에 나가지 않는다"; exit 4; }
 # 가져오기 · Vercel 연결 같은 잠깐의 실패는 이 회차 안에서 10분 간격으로 세 번까지 해 본다.
+started=$(date +%s)   # 잠에서 깨 늦어진 재시도는 하지 않는다 — 시작 뒤 50분이 넘으면 그만둔다
+late() { [ $(( $(date +%s) - started )) -ge 3000 ]; }
 synced=0
 for try in 1 2 3; do
   if git fetch -q origin && git reset -q --hard origin/main; then synced=1; break; fi
-  [ "$try" -lt 3 ] && { echo "[$(date '+%F %T')] 가져오기 실패 — 10분 뒤 다시"; sleep 600; }
+  [ "$try" -lt 3 ] && ! late && { echo "[$(date '+%F %T')] 가져오기 실패 — 10분 뒤 다시"; sleep 600; }
 done
 if [ "$synced" != 1 ]; then
   notify "전용 클론을 origin/main 으로 맞추지 못했다(네트워크 · 인증). 이번 시각은 건너뛴다"; exit 4
@@ -25,7 +27,7 @@ fi
 for try in 1 2 3; do
   MAIN_PIN="$(git rev-parse HEAD)" /bin/bash scripts/deploy-batch.sh
   rc=$?
-  { [ "$rc" = 5 ] || [ "$rc" = 4 ]; } && [ "$try" -lt 3 ] || break
+  { [ "$rc" = 5 ] || [ "$rc" = 4 ]; } && [ "$try" -lt 3 ] && ! late || break
   echo "[$(date '+%F %T')] 잠깐의 실패 — 10분 뒤 다시 해 본다($try/3)"; sleep 600
 done
 # 0 끝 · 5 잠깐의 실패 · 1 실패(스크립트가 이미 알림) · 4 Vercel 연결 실패(이미 알림). 그 밖은 스크립트가 깨진 것이다.
