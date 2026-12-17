@@ -37,7 +37,8 @@ note_once() { local f="$STATE/$1.alerted"; [ "$(cat "$f" 2>/dev/null)" = "$2" ] 
 retry_exit() { local n; n="$(awk -v m="$MAIN" '$1==m{print $2}' "$STATE/tries" 2>/dev/null || true)"; n=$((${n:-0} + 1)); echo "$MAIN $n" > "$STATE/tries"; [ "$n" -lt 3 ] && exit 5; exit 1; }
 json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let v;try{v=new Function("d","return "+process.argv[1])(JSON.parse(s))}catch{process.exit(1)}if(v==null||v==="")process.exit(1);console.log(v)})' "$1"; }
 short() { echo "${1:0:7}"; }
-docs_only() { local f; f="$(git diff --no-renames --name-only "$1" "$2" -- . "${NO_DEPLOY[@]}")" || return 1; [ -z "$f" ]; }
+# 바뀐 파일이 하나도 없는 차이(빈 커밋 — 환경변수 반영용)는 문서뿐으로 치지 않는다.
+docs_only() { local f; [ -n "$(git diff --name-only "$1" "$2")" ] || return 1; f="$(git diff --no-renames --name-only "$1" "$2" -- . "${NO_DEPLOY[@]}")" || return 1; [ -z "$f" ]; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/pc-batch.XXXXXX")"
 LOCK="$STATE/lock"
@@ -50,6 +51,8 @@ live_id() { in_link vercel inspect "${1:-$HOST}" --scope "$SCOPE" --json 2>/dev/
 sha_of() { in_link vercel api "/v13/deployments/$1" --scope "$SCOPE" 2>/dev/null | json 'd.meta?.githubCommitSha??d.meta?.gitCommitSha'; }
 # 커밋 기록이 없는 배포(손으로 올린 판)는 빈 커밋으로, 조회 자체가 실패하면 실패로 낸다 — 갈래 판으로 오판하지 않게.
 live() { local id meta; id="$(live_id)" || return 1; meta="$(in_link vercel api "/v13/deployments/$id" --scope "$SCOPE" 2>/dev/null)" || return 1; echo "$id $(echo "$meta" | json 'd.meta?.githubCommitSha??d.meta?.gitCommitSha' || true)"; }
+# 운영 주소가 모두 둘 가운데 하나인가 — 0 그렇다 · 1 다른 배포가 있다(사람이 올린 판) · 2 읽지 못했다.
+hosts_in() { local h i; for h in "${HOSTS[@]}"; do i="$(live_id "$h")" || return 2; [ "$i" = "$1" ] || [ "$i" = "$2" ] || return 1; done; }
 # 운영 주소 전부가 그 배포를 가리키는가.
 all_on() { local h; for h in "${HOSTS[@]}"; do [ "$(live_id "$h" || true)" = "$1" ] || return 1; done; }
 # 운영 주소 전부가 그 배포 · main 커밋이고 첫 화면이 200 인가.
@@ -70,6 +73,7 @@ read -r PREV_ID PREV_SHA <<<"$(live || echo "")"
 
 if [ "${1:-}" = --check ]; then
   echo "main $(short "$MAIN") · 운영 $(short "${PREV_SHA:-?}") · 처리 기록 $(short "${HANDLED:-없음}")"
+  [ ! -f "$STATE/rollback" ] || echo "⚠ 되돌리기 대기: $(cat "$STATE/rollback") (새 배포 앞 배포) — 다음 회차가 먼저 확인 · 되돌린다"
   if [ -z "${PREV_SHA:-}" ]; then echo "운영 커밋을 읽지 못함"
   elif [ "$PREV_SHA" = "$MAIN" ]; then echo "main 과 같다"
   elif [ "$HANDLED" = "$MAIN" ]; then echo "main 은 이미 처리했다(되돌린 판이면 main 이 움직일 때까지 둔다)"
@@ -88,17 +92,20 @@ if ! mkdir "$LOCK" 2>/dev/null; then
 fi
 LOCKED=1; echo $$ > "$LOCK/pid"
 
-# 앞 회차가 확인에 실패하고 되돌리지도 못했으면(rollback = "실패한 배포 앞 배포") 먼저 되돌린다.
+# 되돌리기 기록(rollback = "새 배포 앞 배포")은 주소를 옮기기 전에 적고 확인이 끝나면 지운다. 남아 있으면 앞 회차가
+# 주소를 옮긴 뒤 확인 · 되돌리기를 끝내지 못한 것이다 — 그것부터 마무리한다.
 if read -r BAD_ID GOOD_ID < "$STATE/rollback" 2>/dev/null; then
-  now="$(live_id)" || { say "운영 주소를 읽지 못해 되돌리기를 미룬다"; exit 5; }
-  # 대표 주소가 실패한 배포이거나, 앞 배포인데 일부 주소만 남았을 때 — 다른 배포로 바뀌었으면 사람이 올린 것이라 둔다.
-  if [ "$now" = "$BAD_ID" ] || { [ "$now" = "$GOOD_ID" ] && ! all_on "$GOOD_ID"; }; then
+  r=0; hosts_in "$BAD_ID" "$GOOD_ID" || r=$?
+  [ "$r" != 2 ] || { say "운영 주소를 읽지 못해 되돌리기를 미룬다"; exit 5; }
+  if [ "$r" = 1 ]; then rm -f "$STATE/rollback"; say "운영 주소에 다른 배포가 있어(사람이 올린 판) 되돌리기 기록만 지운다"; exit 1; fi
+  if all_on "$BAD_ID" && verify "$BAD_ID" >/dev/null; then rm -f "$STATE/rollback"   # 확인 전에 끊겼을 뿐 — 그대로 둔다
+  elif ! all_on "$GOOD_ID"; then
     in_link vercel promote "$GOOD_ID" --yes --scope "$SCOPE" >/dev/null 2>&1 || true
     all_on "$GOOD_ID" || { note_once rollback "$BAD_ID" "✗ 운영이 아직 확인에 실패한 $BAD_ID 다 — $GOOD_ID 로 되돌리지 못했다. 잠시 뒤 다시 해 본다(직접: vercel promote $GOOD_ID --scope $SCOPE)"; retry_exit; }
     rm -f "$STATE/rollback"
     note "✓ 운영을 앞 배포 $GOOD_ID 로 되돌렸다(확인에 실패했던 $BAD_ID). 그 커밋은 다음 시각에 다시 해 본다"; exit 1
+  else rm -f "$STATE/rollback"; say "운영은 이미 앞 배포 $GOOD_ID 다 — 이번 시각은 배포하지 않는다"; exit 1
   fi
-  rm -f "$STATE/rollback"
 fi
 
 [ -n "${PREV_ID:-}" ] || { note_once read "$MAIN" "✗ 운영 배포를 읽지 못했다 — 잠시 뒤 · 다음 시각에 다시 해 본다"; retry_exit; }
@@ -126,20 +133,24 @@ if ! (cd "$WORK/tree" && vercel deploy --prod --skip-domain --yes --json --scope
   retry_exit
 fi
 ID="$(json '(d.deployment??d).id' < "$WORK/deploy.json")" || { note "✗ 배포 id 를 읽지 못했다 — scripts/deploy-batch.sh --check 로 본다"; exit 1; }
-[ "$(sha_of "$ID" || true)" = "$MAIN" ] || { note "✗ 새 배포 $ID 의 커밋이 $(short "$MAIN") 가 아니라 주소를 옮기지 않았다"; exit 1; }
-[ "$(live_id || true)" = "$PREV_ID" ] || { note "⚠ 빌드하는 동안 운영 주소가 $PREV_ID 에서 바뀌어 $(short "$MAIN")($ID)로 옮기지 않았다 — 다음 시각에 다시 본다"; exit 1; }
+# 조회가 실패한 것(잠깐)과 값이 다른 것(사람이 볼 일)을 가른다.
+got="$(sha_of "$ID")" || { note_once read "$MAIN" "✗ 새 배포 $ID 의 커밋을 읽지 못했다 — 잠시 뒤 다시 해 본다"; retry_exit; }
+[ "$got" = "$MAIN" ] || { note "✗ 새 배포 $ID 의 커밋이 $(short "$MAIN") 가 아니라 주소를 옮기지 않았다"; exit 1; }
+got="$(live_id)" || { note_once read "$MAIN" "✗ 운영 주소를 읽지 못했다 — 잠시 뒤 다시 해 본다"; retry_exit; }
+[ "$got" = "$PREV_ID" ] || { note "⚠ 빌드하는 동안 운영 주소가 $PREV_ID 에서 바뀌어 $(short "$MAIN")($ID)로 옮기지 않았다 — 다음 시각에 다시 본다"; exit 1; }
 why=""
+echo "$ID $PREV_ID" > "$STATE/rollback"   # 주소를 옮긴 뒤 끊겨도 다음 회차가 확인 · 되돌리기를 이어 하게 먼저 적는다
 in_link vercel promote "$ID" --yes --scope "$SCOPE" > "$WORK/promote.log" 2>&1 || why="promote 실패: $(tail -2 "$WORK/promote.log" | tr '\n' ' ')"
 if [ -n "$why" ] || ! why="$(verify "$ID")"; then
   now="$(live_id || true)"
   if [ "$now" = "$ID" ] || [ "$now" = "$PREV_ID" ]; then in_link vercel promote "$PREV_ID" --yes --scope "$SCOPE" >/dev/null 2>&1 || true; fi
   if all_on "$PREV_ID"; then
+    rm -f "$STATE/rollback"
     note "✗ $(short "$MAIN") 확인 실패($why) — 앞 배포 $PREV_ID 로 되돌렸다"; exit 1
   fi
-  echo "$ID $PREV_ID" > "$STATE/rollback"   # 다음 회차가 먼저 되돌린다
   note "✗ $(short "$MAIN") 확인 실패($why) — 앞 배포 $PREV_ID 로 되돌리지 못했다. 잠시 뒤 다시 해 본다(직접: vercel promote $PREV_ID --scope $SCOPE)"
   exit 5
 fi
 echo "$MAIN" > "$STATE/handled"
-rm -f "$STATE"/*.alerted
+rm -f "$STATE"/*.alerted "$STATE/rollback"
 note "✓ 운영 $(short "$PREV_SHA") → $(short "$MAIN") ($ID) — 맨 위: $(git log -1 --format=%s "$MAIN")"
