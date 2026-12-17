@@ -95,7 +95,7 @@ LOCKED=1; echo $$ > "$LOCK/pid"
 
 # 되돌리기 기록(rollback = "새 배포 앞 배포")은 주소를 옮기기 전에 적고 확인이 끝나면 지운다. 남아 있으면 앞 회차가
 # 주소를 옮긴 뒤 확인 · 되돌리기를 끝내지 못한 것이다 — 그것부터 마무리한다.
-if read -r BAD_ID GOOD_ID BAD_SHA < "$STATE/rollback" 2>/dev/null; then
+if [ -f "$STATE/rollback" ] && read -r BAD_ID GOOD_ID BAD_SHA < "$STATE/rollback"; then
   r=0; hosts_in "$BAD_ID" "$GOOD_ID" || r=$?
   [ "$r" != 2 ] || { say "운영 주소를 읽지 못해 되돌리기를 미룬다"; exit 5; }
   # 다른 배포가 섞였다 — 사람이 옮긴 주소를 덮지 않고, 실패한 배포가 남았을 수 있으니 기록을 두고 알린다.
