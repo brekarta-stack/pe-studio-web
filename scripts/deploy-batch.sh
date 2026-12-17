@@ -30,6 +30,9 @@ AGENT_LOG="$HOME/agents-bd/bin/agent-log"
 say() { echo "[$(TZ=Asia/Seoul date '+%F %T')] $*"; }
 note() { say "$1"; "$AGENT_LOG" "papercraft 묶음 배포 · $1" >/dev/null 2>&1 || say "(agent-log 실패 — 대기열에 남았을 수 있다)"; }
 note_once() { local f="$STATE/$1.alerted"; [ "$(cat "$f" 2>/dev/null)" = "$2" ] && { say "$3"; return; }; echo "$2" > "$f"; note "$3"; }
+# 잠깐의 실패(읽기 · 빌드)는 같은 main 에 세 번까지 종료 5 로 끝낸다 — 래퍼가 10분 뒤 다시 부른다. 그 뒤로는 1
+# (다음 시각에 한 번씩). 고장 난 커밋을 시각마다 세 번씩 빌드하지 않게 main 마다 센다.
+retry_exit() { local n; n="$(awk -v m="$MAIN" '$1==m{print $2}' "$STATE/tries" 2>/dev/null)"; n=$((${n:-0} + 1)); echo "$MAIN $n" > "$STATE/tries"; [ "$n" -lt 3 ] && exit 5; exit 1; }
 json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let v;try{v=new Function("d","return "+process.argv[1])(JSON.parse(s))}catch{process.exit(1)}if(v==null||v==="")process.exit(1);console.log(v)})' "$1"; }
 short() { echo "${1:0:7}"; }
 docs_only() { local f; f="$(git diff --no-renames --name-only "$1" "$2" -- . "${NO_DEPLOY[@]}")" || return 1; [ -z "$f" ]; }
@@ -77,7 +80,7 @@ if ! mkdir "$LOCK" 2>/dev/null; then
 fi
 LOCKED=1; echo $$ > "$LOCK/pid"
 
-[ -n "${PREV_ID:-}" ] || { note_once read "$MAIN" "✗ 운영 배포를 읽지 못해 이번 시각은 건너뛴다 — 다음 시각에 다시"; exit 1; }
+[ -n "${PREV_ID:-}" ] || { note_once read "$MAIN" "✗ 운영 배포를 읽지 못했다 — 잠시 뒤 · 다음 시각에 다시 해 본다"; retry_exit; }
 if [ "${FORCE:-}" != 1 ]; then
   [ "$HANDLED" != "$MAIN" ] || { say "main $(short "$MAIN") 은 이미 처리했다"; exit 0; }
   if [ "$PREV_SHA" = "$MAIN" ]; then
@@ -96,8 +99,8 @@ git worktree add -q --detach "$WORK/tree" "$MAIN"
 (cd "$WORK/tree" && vercel link --yes --project "$PROJECT" --scope "$SCOPE" >/dev/null 2>&1) || { note "✗ 배포 폴더를 Vercel 에 연결하지 못했다"; exit 4; }
 # 주소를 옮기지 않고 만든다 — 빌드가 실패해도, 그 사이 사람이 다른 판을 올려도 운영은 그대로다.
 if ! (cd "$WORK/tree" && vercel deploy --prod --skip-domain --yes --json --scope "$SCOPE") > "$WORK/deploy.json" 2> "$WORK/deploy.log"; then
-  note_once fail "$MAIN" "✗ $(short "$MAIN") 빌드 · 배포가 실패했다(운영은 $(short "$PREV_SHA") 그대로). 다음 시각에 다시 해 본다. 끝: $(tail -3 "$WORK/deploy.log" | tr '\n' ' ')"
-  exit 1
+  note_once fail "$MAIN" "✗ $(short "$MAIN") 빌드 · 배포가 실패했다(운영은 $(short "$PREV_SHA") 그대로). 잠시 뒤 · 다음 시각에 다시 해 본다. 끝: $(tail -3 "$WORK/deploy.log" | tr '\n' ' ')"
+  retry_exit
 fi
 ID="$(json '(d.deployment??d).id' < "$WORK/deploy.json")" || { note "✗ 배포 id 를 읽지 못했다 — scripts/deploy-batch.sh --check 로 본다"; exit 1; }
 [ "$(sha_of "$ID" || true)" = "$MAIN" ] || { note "✗ 새 배포 $ID 의 커밋이 $(short "$MAIN") 가 아니라 주소를 옮기지 않았다"; exit 1; }
