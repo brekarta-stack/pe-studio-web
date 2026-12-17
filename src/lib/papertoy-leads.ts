@@ -53,7 +53,7 @@ function cell(row: Record<string, unknown>, key: string): string {
 }
 
 /** "2026-11-30", "2026-11-30 00:00:00", "2026-11-30T00:00:00" → "2026-11-30". 못 읽으면 "" */
-function dateOnly(v: string): string {
+export function dateOnly(v: string): string {
   const m = /^(\d{4}-\d{2}-\d{2})/.exec(v);
   return m && DATE_ONLY.test(m[1]) && !Number.isNaN(Date.parse(m[1])) ? m[1] : "";
 }
@@ -64,6 +64,16 @@ export function latestSignal(summary: string, runDate: string): string {
   const i = summary.lastIndexOf(marker);
   if (i < 0) return summary;
   return summary.slice(i + marker.length).trim() || summary;
+}
+
+/**
+ * 그 실행일의 행인가 — 발굴일이 그날이면 신규, 아니면 최근 갱신일이 그날일 때 갱신, 둘 다 아니면 null.
+ * 엑셀 → 본문 변환기(scripts/lead-sheet-to-intake.mjs)도 이 함수로 주 단위 행을 고른다.
+ */
+export function classifyRow(row: Record<string, unknown>, runDate: string): "new" | "updated" | null {
+  if (dateOnly(cell(row, "발굴일")) === runDate) return "new";
+  if (dateOnly(cell(row, "최근 갱신일")) === runDate) return "updated";
+  return null;
 }
 
 export interface SheetInput {
@@ -113,12 +123,8 @@ export function sheetToLeads(
     }
     const r = raw as Record<string, unknown>;
     const org = cell(r, "기관·기업명");
-    const found = dateOnly(cell(r, "발굴일"));
-    const touched = dateOnly(cell(r, "최근 갱신일"));
-
-    const isNew = found === runDate;
-    const isUpdated = !isNew && touched === runDate;
-    if (!isNew && !isUpdated) {
+    const kind = classifyRow(r, runDate);
+    if (!kind) {
       ignoredRows++;
       return;
     }
@@ -126,7 +132,8 @@ export function sheetToLeads(
       errors.push(`#${i}: 기관·기업명이 비어 있습니다.`);
       return;
     }
-    if (isNew) newRows++;
+    const isUpdated = kind === "updated";
+    if (!isUpdated) newRows++;
     else updatedRows++;
 
     const track = cell(r, "트랙");
