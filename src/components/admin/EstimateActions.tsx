@@ -249,7 +249,7 @@ export default function EstimateActions(p: Props) {
           {stuck ? (
             <>
               <p className="mt-1 text-slate-600">
-                발송이 끝나지 않았거나 결과를 알 수 없습니다. 메일이 실제로 나갔는지 ask@papercraft.kr 보관 사본(숨은 참조)을 먼저 확인한 뒤 고르세요.
+                발송이 끝나지 않았거나 결과를 알 수 없습니다. 메일이 실제로 나갔는지 papercraft@stage.ai.kr 보관 사본(숨은 참조)을 먼저 확인한 뒤 고르세요.
                 되돌린 뒤 다시 보내도, 앞선 요청이 24시간 안에 메일 서버에 접수됐다면 새로 보내지 않고 다시 이 상태로 멈춥니다 — 두 번 나가지는 않습니다.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">

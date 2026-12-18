@@ -31,7 +31,7 @@ const PRODUCT_LABEL: Record<string, string> = {
  */
 async function sendInquiryEmail(s: QuoteSubmission, opts: { dbError?: string } = {}): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
-  const to     = process.env.INQUIRY_TO_EMAIL ?? "ask@papercraft.kr";
+  const to     = process.env.INQUIRY_TO_EMAIL ?? "papercraft@stage.ai.kr";
   const bcc    = process.env.INQUIRY_BCC_EMAIL;
   const from   = process.env.INQUIRY_FROM_EMAIL ?? "Papercraft Quote <onboarding@resend.dev>";
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://papercraft.kr";
@@ -166,7 +166,7 @@ async function sendInquiryEmail(s: QuoteSubmission, opts: { dbError?: string } =
 async function sendCustomerAckEmail(s: QuoteSubmission): Promise<void> {
   const apiKey  = process.env.RESEND_API_KEY;
   const from    = process.env.INQUIRY_FROM_EMAIL ?? "PE Studio <onboarding@resend.dev>";
-  const replyTo = process.env.INQUIRY_TO_EMAIL ?? "ask@papercraft.kr";
+  const replyTo = process.env.INQUIRY_TO_EMAIL ?? "papercraft@stage.ai.kr";
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://papercraft.kr";
 
   if (!apiKey) {
