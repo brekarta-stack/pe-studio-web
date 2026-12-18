@@ -466,7 +466,7 @@ export async function sendEstimate(id: string, raw: SendInput): Promise<Estimate
       refresh();
       return {
         ok: false,
-        error: `${reason} 메일이 실제로 나갔는지 알 수 없습니다. papercraft@stage.ai.kr 보관 사본을 확인한 뒤, 3분 후 이 화면에서 결과를 골라 정리하세요.`,
+        error: `${reason} 메일이 실제로 나갔는지 알 수 없습니다. ${bcc ? `보관 사본(숨은 참조 ${bcc})이나 ` : ""}Resend 발송 기록을 확인한 뒤, 3분 후 이 화면에서 결과를 골라 정리하세요.`,
       };
     }
     resendId = result.data?.id ?? "";
