@@ -783,7 +783,7 @@ export default function QuoteForm() {
     // 한도를 넘으면 플랫폼이 413 으로 끊어 서버 안내가 안 온다 — 보내기 전에 이유를 보여 준다
     if (prepared.file.size > UPLOAD_MAX_BYTES) {
       const mb = Math.floor(UPLOAD_MAX_BYTES / (1024 * 1024));
-      throw new Error(`파일이 너무 큽니다. 문서·PDF·AI·ZIP 은 ${mb}MB 이하만 첨부됩니다. 큰 파일은 메일(ask@papercraft.kr)로 보내 주세요.`);
+      throw new Error(`파일이 너무 큽니다. 문서·PDF·AI·ZIP 은 ${mb}MB 이하만 첨부됩니다. 큰 파일은 메일(papercraft@stage.ai.kr)로 보내 주세요.`);
     }
     const fd = new FormData();
     fd.append("file", prepared.file, prepared.file.name);
@@ -974,7 +974,7 @@ export default function QuoteForm() {
             담당자가 <strong className="text-slate-900">3영업일 이내</strong>에 회신 드립니다.
             접수 확인 메일을 입력하신 이메일로 보내드렸습니다.
             <br />
-            추가 문의는 <strong className="text-slate-900">ask@papercraft.kr</strong> 로 보내주세요.
+            추가 문의는 <strong className="text-slate-900">papercraft@stage.ai.kr</strong> 로 보내주세요.
           </p>
           <div className="bg-slate-50 rounded-xl p-4 text-left mb-6 space-y-2.5 text-sm border border-slate-100">
             <div className="flex justify-between">

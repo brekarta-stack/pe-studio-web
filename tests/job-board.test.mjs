@@ -282,15 +282,20 @@ test("작업비는 부가세 방식: 포함가 = 공급가 + 10%(원 미만 절�
 
 /* ── 운영자 계정 (2026-12-07 ask@papercraft.kr → papercraft@stage.ai.kr) ── */
 
-test("운영자 계정: 캘린더·관리자 알림은 새 계정, 고객용 대표 주소는 그대로", async () => {
+test("운영자 계정: 캘린더·관리자 알림과 고객용 대표 주소 모두 새 계정", async () => {
   const { OPERATOR_ACCOUNT, CALENDAR_ACCOUNT } = await import("../src/lib/job-board-types.ts");
   assert.equal(OPERATOR_ACCOUNT, "papercraft@stage.ai.kr");
   assert.equal(CALENDAR_ACCOUNT, OPERATOR_ACCOUNT);
   assert.equal(ADMIN_WORKER.email, OPERATOR_ACCOUNT);
   // 캘린더 권한 안내 문구가 옛 계정을 가리키지 않는다
   assert.doesNotMatch(read("src/lib/google-drive.ts"), /ask@papercraft\.kr 로 다시 연결/);
-  // 고객에게 보이는 대표 주소는 별칭으로 남기는 동안 바꾸지 않는다
-  assert.match(read("src/lib/site.ts"), /email: "ask@papercraft\.kr"/);
+  // 2026-12-18 papercraft.kr 구글 조직 해지 — 고객용 대표 주소도 새 계정으로 옮겼다
+  assert.match(read("src/lib/site.ts"), /email: "papercraft@stage\.ai\.kr"/);
+  for (const f of ["src/lib/site.ts", "src/lib/proposal-book/studio.ts", "src/app/api/quote/route.ts",
+    "src/lib/job-mail.ts", "src/app/admin/estimates/actions.ts", "src/components/QuoteForm.tsx",
+    "src/components/admin/EstimateActions.tsx"]) {
+    assert.doesNotMatch(read(f), /ask@papercraft\.kr/, f);
+  }
 });
 
 /* ── 팝업북 공고는 박형미에게만 메일 (2026-12-07 운영자 결정) ──── */
@@ -391,10 +396,10 @@ test("프록시: 비로그인으로 포털 하위 경로에 오면 next 를 붙�
 /* ── 캘린더 일정 참조 ─────────────────────────────────────── */
 
 test("캘린더 참조: 계정#id 로 묶고 풀며, 예전 id 만 있는 기록도 읽는다", () => {
-  assert.equal(packCalendarRef("Ask@Papercraft.kr", "abc123"), "ask@papercraft.kr#abc123");
+  assert.equal(packCalendarRef("Papercraft@Stage.ai.kr", "abc123"), "papercraft@stage.ai.kr#abc123");
   assert.equal(packCalendarRef(null, "abc123"), "abc123");
   assert.equal(packCalendarRef("  ", "abc123"), "abc123");
-  assert.deepEqual(unpackCalendarRef("ask@papercraft.kr#abc123"), { account: "ask@papercraft.kr", eventId: "abc123" });
+  assert.deepEqual(unpackCalendarRef("papercraft@stage.ai.kr#abc123"), { account: "papercraft@stage.ai.kr", eventId: "abc123" });
   assert.deepEqual(unpackCalendarRef("abc123"), { account: null, eventId: "abc123" });
   const src = read("src/lib/job-board.ts");
   assert.match(src, /conn\.email\.trim\(\)\.toLowerCase\(\) !== account/, "회수 때 연결 계정이 다르면 지우지 않고 알린다");

@@ -344,7 +344,7 @@ async function prepareSend(id: string, raw: SendInput): Promise<{ ok: true; ctx:
   if (!body) return { ok: false, error: "메일 본문을 입력하세요." };
 
   const apiKey = process.env.RESEND_API_KEY;
-  // 보내는 사람은 대표 주소(ask@papercraft.kr)로 고정한다. 문의 폼 알림의 발신 주소
+  // 보내는 사람은 대표 주소(papercraft@stage.ai.kr)로 고정한다. 문의 폼 알림의 발신 주소
   // (INQUIRY_FROM_EMAIL = no-reply@…)를 물려받으면 고객이 받은 견적서에 "답장 못 받는 주소"가
   // 보이고, 회신(replyTo)·보관 사본(bcc)과 계정이 갈린다. 바꾸려면 ESTIMATE_FROM_EMAIL 로.
   const from = estimateFromAddress();
@@ -466,7 +466,7 @@ export async function sendEstimate(id: string, raw: SendInput): Promise<Estimate
       refresh();
       return {
         ok: false,
-        error: `${reason} 메일이 실제로 나갔는지 알 수 없습니다. ask@papercraft.kr 보관 사본을 확인한 뒤, 3분 후 이 화면에서 결과를 골라 정리하세요.`,
+        error: `${reason} 메일이 실제로 나갔는지 알 수 없습니다. ${bcc ? `보관 사본(숨은 참조 ${bcc})이나 ` : ""}Resend 발송 기록을 확인한 뒤, 3분 후 이 화면에서 결과를 골라 정리하세요.`,
       };
     }
     resendId = result.data?.id ?? "";

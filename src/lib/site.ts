@@ -63,7 +63,7 @@ export const COMPANY: CompanyInfo = {
   shortName: SITE_SHORT,
   legalName: "페이퍼 엔지니어링 스튜디오",
   representative: "오세기",
-  email: "ask@papercraft.kr",
+  email: "papercraft@stage.ai.kr",
   phone: "+82-10-4075-2661",
   businessHours: "월 ~ 금, 10:00 ~ 19:00",
   kakaoChannel: "",

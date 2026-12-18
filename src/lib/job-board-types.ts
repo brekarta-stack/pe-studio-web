@@ -74,8 +74,8 @@ export interface WorkerEntry {
  * 운영자 구글 계정 — 구글 연결(드라이브·캘린더)과 운영자 알림 메일을 받는 계정.
  * 관리자 로그인 허용은 이 상수가 아니라 환경변수 ADMIN_EMAIL 이 정한다 — 계정을 바꾸면 거기에도 넣어야 한다.
  * 2026-12-07 ask@papercraft.kr 에서 papercraft@stage.ai.kr 로 옮겼다(cc 할 일 「PE 계정 변경」).
- * 고객에게 보이는 대표 주소(site.ts COMPANY.email · 견적서 담당자 · 발신 주소)는 이것과 별개다 —
- * ask@papercraft.kr 를 새 계정의 별칭으로 남기는 동안은 그대로 둔다.
+ * 고객에게 보이는 대표 주소(site.ts COMPANY.email · 견적서 담당자 · 발신 주소)는 이것과 별개 상수다 —
+ * 2026-12-18 papercraft.kr 구글 조직 해지 결정으로 그쪽도 같은 papercraft@stage.ai.kr 로 바꿨다.
  */
 export const OPERATOR_ACCOUNT = "papercraft@stage.ai.kr";
 

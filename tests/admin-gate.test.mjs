@@ -135,11 +135,11 @@ test("어드민 API·서버 액션이 세션 유무가 아니라 역할을 본�
 import { isAdminEmail, parseAdminEmails } from "../src/lib/admin-emails.ts";
 
 test("ADMIN_EMAIL 은 쉼표로 여러 관리자를 받는다", () => {
-  const admins = parseAdminEmails(" brekarta@gmail.com , Ask@Papercraft.kr ,,");
-  assert.deepEqual(admins, ["brekarta@gmail.com", "ask@papercraft.kr"]);
+  const admins = parseAdminEmails(" brekarta@gmail.com , Papercraft@Stage.ai.kr ,,");
+  assert.deepEqual(admins, ["brekarta@gmail.com", "papercraft@stage.ai.kr"]);
   assert.equal(isAdminEmail("brekarta@gmail.com", admins), true);
-  assert.equal(isAdminEmail("ASK@papercraft.kr ", admins), true);
-  assert.equal(isAdminEmail("someone@papercraft.kr", admins), false);
+  assert.equal(isAdminEmail("PAPERCRAFT@stage.ai.kr ", admins), true);
+  assert.equal(isAdminEmail("someone@stage.ai.kr", admins), false);
   assert.equal(isAdminEmail("", admins), false);
   assert.equal(isAdminEmail(null, admins), false);
 });
