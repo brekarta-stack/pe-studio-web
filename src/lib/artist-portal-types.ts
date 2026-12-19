@@ -11,7 +11,7 @@
 
 import type { QuoteFile } from "./quote-types";
 import type { DesignLine } from "./quote-pricing";
-import { vatOf } from "./assignment-types.ts";
+import { withVat } from "./assignment-types.ts";
 import type {
   ArtistPayout,
   AssignmentStatus,
@@ -86,7 +86,7 @@ export interface ArtistSummary {
 
 /** 부가세 방식이면 부가세를 더한다. 원천징수·세금 없음은 세전 그대로 */
 function gross(amount: number, mode: ArtistPayout["feeTaxMode"]): number {
-  return mode === "vat" ? amount + (vatOf(amount) ?? 0) : amount;
+  return mode === "vat" ? (withVat(amount) ?? amount) : amount;
 }
 
 /**
