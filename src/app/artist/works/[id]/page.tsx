@@ -12,7 +12,7 @@ import {
   PAYOUT_STATUS_LABELS,
   canArtistWorkOn,
   formatWon,
-  vatOf,
+  withVat,
 } from "@/lib/assignment-types";
 import { PRODUCT_LABELS, label } from "@/lib/quote-labels";
 import BriefPanels from "@/components/artist/BriefPanels";
@@ -181,7 +181,7 @@ export default async function ArtistWorkDetailPage({
                 받을 금액{" "}
                 {payout.feeTaxMode === "vat" ? (
                   <>
-                    <b>{formatWon(payout.unpaid + (vatOf(payout.unpaid) ?? 0))}원</b> (부가세 포함)
+                    <b>{formatWon(withVat(payout.unpaid))}원</b> (부가세 포함)
                   </>
                 ) : (
                   <>
