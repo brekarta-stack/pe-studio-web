@@ -18,15 +18,15 @@ import {
 
 /** 공급자(우리 회사) 정보 — 기존 양식 그대로 */
 export const SUPPLIER = {
-  bizNumber: "310-86-00726",
+  bizNumber: "472-81-03797",
   company: "(주) 스테이지",
   ceo: "오 세 기",
-  address: "경기 수원시 권선구 서둔로 166  GUPO 오피스 102",
+  address: "강원특별자치도 평창군 송정택지 1길 52-9, 301호",
   web: "WWW.PAPERCRAFT.KR",
   webUrl: "https://www.papercraft.kr/",
-  bizType: "디자인업",
+  bizType: "경 인쇄업 및 디자인업",
   bizItem: "제조, 서비스",
-  phone: "031-778-7944",
+  phone: "010-4075-2661",
   fax: "0303-3444-0120",
   managerName: "오세기",
   managerPhone: "010-4075-2661",
