@@ -311,6 +311,7 @@ test("공급자 칸은 2026-12-18 견적서(TO46374) 사업자 정보로 찍힌�
   assert.equal(cellValue(grid, "D7").stringValue, "472-81-03797");
   assert.equal(cellValue(grid, "D9").stringValue, "강원특별자치도 평창군 송정택지 1길 52-9, 301호");
   assert.equal(cellValue(grid, "D11").stringValue, "경 인쇄업 및 디자인업");
+  assert.equal(grid[10][3].userEnteredFormat.textFormat.fontSize, 9, "10pt 면 110px 칸에서 잘린다");
   assert.equal(cellValue(grid, "F11").stringValue, "제조, 서비스");
   assert.equal(cellValue(grid, "D12").stringValue, "010-4075-2661");
   assert.equal(SUPPLIER.fax, "0303-3444-0120");

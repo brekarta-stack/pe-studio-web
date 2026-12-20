@@ -279,7 +279,7 @@ export function buildSheetRequests(
     text: { fontSize: 9, underline: true, foregroundColor: LINK, link: { uri: SUPPLIER.webUrl } },
   });
   set(10, 2, "종 목", head);
-  set(10, 3, SUPPLIER.bizType, val);
+  set(10, 3, SUPPLIER.bizType, { text: { fontSize: 9 } }); // 「경 인쇄업 및 디자인업」은 10pt 면 110px 칸을 넘는다
   set(10, 4, "업 태", head);
   set(10, 5, SUPPLIER.bizItem, val);
   set(11, 2, "전 화", head);
