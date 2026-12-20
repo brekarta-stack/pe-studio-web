@@ -306,6 +306,17 @@ test("품목 6줄이면 기존 양식과 같은 행에 놓인다 (17~22행, 합�
   assert.equal(cellValue(grid, "B9").stringValue, "TO260728");
 });
 
+test("공급자 칸은 2026-12-18 견적서(TO46374) 사업자 정보로 찍힌다", () => {
+  const grid = gridOf(buildSheetRequests(SHEET_INPUT, 7, ASSETS).requests);
+  assert.equal(cellValue(grid, "D7").stringValue, "472-81-03797");
+  assert.equal(cellValue(grid, "D9").stringValue, "강원특별자치도 평창군 송정택지 1길 52-9, 301호");
+  assert.equal(cellValue(grid, "D11").stringValue, "경 인쇄업 및 디자인업");
+  assert.equal(grid[10][3].userEnteredFormat.textFormat.fontSize, 9, "10pt 면 110px 칸에서 잘린다");
+  assert.equal(cellValue(grid, "F11").stringValue, "제조, 서비스");
+  assert.equal(cellValue(grid, "D12").stringValue, "010-4075-2661");
+  assert.equal(SUPPLIER.fax, "0303-3444-0120");
+});
+
 test("고객이 적은 글자는 '=' 로 시작해도 수식이 되지 않는다", () => {
   const evil = { ...SHEET_INPUT, clientCompany: '=IMPORTDATA("https://evil")', items: [{ group: "=1+1", name: "=HYPERLINK(1)", quantity: 1, unitPrice: 1, note: "=2" }] };
   const { requests } = buildSheetRequests(evil, 1, ASSETS);
