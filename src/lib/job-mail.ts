@@ -1,7 +1,7 @@
 /**
  * 작업 공고 메일 발송 (server-only). 본문은 job-mail-content.ts 의 순수 함수가 만든다.
  *
- * 발신은 견적서와 같은 PE Studio <ask@papercraft.kr> — 작업자가 답장하면 운영자에게 닿는다.
+ * 발신은 견적서와 같은 PE Studio <papercraft@stage.ai.kr> — 작업자가 답장하면 운영자에게 닿는다.
  * 바꾸려면 JOB_FROM_EMAIL.
  */
 

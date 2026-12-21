@@ -17,7 +17,7 @@ export const STUDIO: StudioInfo = {
   tagline: "papercraft.kr 페이퍼 엔지니어링 스튜디오",
   contact: {
     person: "오세기",
-    email: "ask@papercraft.kr",
+    email: "papercraft@stage.ai.kr",
     phone: "010-4075-2661",
     address: "서울 강남구 언주로 563",
   },

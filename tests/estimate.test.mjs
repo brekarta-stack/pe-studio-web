@@ -480,7 +480,7 @@ test("견적서 메일은 대표 주소에서 나가고 회신·보관 사본과
   // 회신·보관 사본도 같은 주소가 최종 기본값
   assert.match(a, /replyTo: process\.env\.ESTIMATE_REPLY_TO \?\? SUPPLIER\.managerEmail/);
   assert.match(a, /ESTIMATE_BCC_EMAIL \?\? process\.env\.INQUIRY_TO_EMAIL \?\? SUPPLIER\.managerEmail/);
-  assert.equal(SUPPLIER.managerEmail, "ask@papercraft.kr");
+  assert.equal(SUPPLIER.managerEmail, "papercraft@stage.ai.kr");
   // 키가 없으면 보내지 않는다 (주소는 기본값이 있으므로 더 이상 발송을 막지 않는다)
   assert.match(a, /if \(!apiKey\) return \{ ok: false, error: "메일 발송 설정\(RESEND_API_KEY\)이 없습니다\." \}/);
 });
@@ -551,7 +551,7 @@ test("estimateFromAddress — 기본은 대표 주소, ESTIMATE_FROM_EMAIL 로�
   const { estimateFromAddress } = await import("../src/lib/estimate-sheet.ts");
   const prev = process.env.ESTIMATE_FROM_EMAIL;
   delete process.env.ESTIMATE_FROM_EMAIL;
-  assert.equal(estimateFromAddress(), "PE Studio <ask@papercraft.kr>");
+  assert.equal(estimateFromAddress(), "PE Studio <papercraft@stage.ai.kr>");
   process.env.ESTIMATE_FROM_EMAIL = "  Other <x@papercraft.kr>\n";
   assert.equal(estimateFromAddress(), "Other <x@papercraft.kr>");
   if (prev === undefined) delete process.env.ESTIMATE_FROM_EMAIL; else process.env.ESTIMATE_FROM_EMAIL = prev;
