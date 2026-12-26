@@ -32,7 +32,6 @@ export type FunnelValue = { count: number | null; extra?: { label: string; value
 /** week = 그 주 월요일(YYYY-MM-DD). 받는 쪽은 이 날짜로 덮어쓴다 */
 export type FunnelWeek = { week: string; values: Record<FunnelStepKey, FunnelValue> };
 
-export type PageviewRow = Pick<AnalyticsRow, "session_id" | "source" | "medium" | "created_at">;
 export type FunnelQuote = Pick<QuoteSubmission, "id" | "source" | "createdAt" | "droppedAt" | "closedAt">;
 /** 단계가 바뀐 활동 기록 — body 는 「신규 접수 → 견적 발송」 */
 export type StageEvent = { quoteId: string; body: string; occurredAt: string };
@@ -40,7 +39,8 @@ export type FunnelAssignment = Pick<AssignmentView, "quoteId" | "status" | "clie
 export type SentEstimate = { id: string; quoteId: string | null; sentAt: string };
 
 export interface FunnelInput {
-  pageviews: PageviewRow[];
+  /** 유입·클릭 분석 화면과 같은 줄 (analytics-load.ts) */
+  events: AnalyticsRow[];
   quotes: FunnelQuote[];
   stageEvents: StageEvent[];
   estimates: SentEstimate[];
@@ -96,9 +96,9 @@ function countEntries(entries: Entry[], week: string): FunnelValue {
   };
 }
 
-function visitsOf(pageviews: PageviewRow[]): FunnelValue {
+function visitsOf(events: AnalyticsRow[]): FunnelValue {
   // 방문 식별자가 없는 줄은 방문 수에 들지 않는다 — 직접 유입도 같은 줄로 센다
-  const rows = pageviews.filter((r) => r.session_id).map((r) => ({ ...r, type: "pageview" }) as AnalyticsRow);
+  const rows = events.filter((r) => r.session_id);
   const { totalSessions, sources } = summarize(rows, { from: 0, to: 0, unit: "day" });
   // 한 주 내내 0 이면 방문이 없던 것이 아니라 수집이 멈춘 것이다
   if (totalSessions === 0) return { count: null };
@@ -137,7 +137,7 @@ export function weeklyFunnel(input: FunnelInput, weeks: string[]): FunnelWeek[] 
     )
   );
 
-  const pageviewsByWeek = Map.groupBy(input.pageviews, (r) => weekOf(r.created_at));
+  const eventsByWeek = Map.groupBy(input.events, (r) => weekOf(r.created_at));
   const steps = {
     inquiries: entriesOf(inquiries),
     quoted: entriesOf(quoted),
@@ -148,7 +148,7 @@ export function weeklyFunnel(input: FunnelInput, weeks: string[]): FunnelWeek[] 
   return weeks.map((week) => ({
     week,
     values: {
-      visits: visitsOf(pageviewsByWeek.get(week) ?? []),
+      visits: visitsOf(eventsByWeek.get(week) ?? []),
       inquiries: countEntries(steps.inquiries, week),
       quoted: countEntries(steps.quoted, week),
       contracted: countEntries(steps.contracted, week),

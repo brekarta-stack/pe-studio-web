@@ -5,12 +5,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { resolvePeriod, summarize } from "../src/lib/analytics.ts";
 import { summarizeMonth } from "../src/lib/settlement.ts";
 import { FUNNEL_STEPS, lastFullWeeks, weeklyFunnel, weekStartOf } from "../src/lib/weekly-funnel.ts";
 
 const W1 = "2026-12-07";
 const W2 = "2026-12-14";
-const EMPTY = { pageviews: [], quotes: [], stageEvents: [], estimates: [], assignments: [] };
+const EMPTY = { events: [], quotes: [], stageEvents: [], estimates: [], assignments: [] };
 const run = (input, weeks = [W1, W2]) => weeklyFunnel({ ...EMPTY, ...input }, weeks).map((w) => w.values);
 
 const quote = (id, over = {}) => ({ id, source: "inbound", createdAt: "2026-12-08T03:00:00Z", droppedAt: null, closedAt: null, ...over });
@@ -31,9 +32,9 @@ test("한 주는 월요일~일요일, 끝난 주만 — 한국 달력", () => {
 });
 
 test("방문 — 같은 방문은 한 번, 직접 유입을 따로, 통째로 빈 주는 기록 없음", () => {
-  const view = (session_id, source, created_at) => ({ session_id, source, medium: source === "direct" ? "direct" : "organic", created_at });
+  const view = (session_id, source, created_at) => ({ type: "pageview", path: "/", session_id, source, medium: source === "direct" ? "direct" : "organic", created_at });
   const [w1, w2] = run({
-    pageviews: [
+    events: [
       view("s1", "naver", "2026-12-08T01:00:00Z"),
       view("s1", "naver", "2026-12-09T01:00:00Z"),
       view("s2", "direct", "2026-12-13T14:59:59Z"), // 일요일 23:59 KST
@@ -42,6 +43,18 @@ test("방문 — 같은 방문은 한 번, 직접 유입을 따로, 통째로 �
   });
   assert.deepEqual(w1.visits, { count: 2, extra: { label: "직접 유입", value: 1, unit: "건" } });
   assert.deepEqual(w2.visits, { count: null });
+});
+
+test("방문 — 같은 주를 유입·클릭 분석 화면에서 조회한 숫자와 같다", () => {
+  const events = Array.from({ length: 50 }, (_, i) => ({
+    type: i % 5 ? "pageview" : "click", path: "/", session_id: `s${i % 20}`, source: "direct", medium: "direct",
+    created_at: new Date(Date.parse("2026-12-06T15:00:00Z") + i * 4 * 3_600_000).toISOString(), // 월 00:00 KST 부터 다음 주까지
+  }));
+  const p = resolvePeriod({ from: W1, to: "2026-12-13" }, Date.parse("2026-12-26T00:00:00Z"));
+  const inPeriod = events.filter((e) => e.created_at >= p.fromISO && e.created_at <= p.toISO);
+  assert.ok(inPeriod.length < events.length);
+  const screen = summarize(inPeriod, { from: Date.parse(p.fromISO), to: Date.parse(p.toISO), unit: p.unit });
+  assert.equal(run({ events }, [W1])[0].visits.count, screen.totalSessions);
 });
 
 test("문의 — 먼저 보낸 제안은 빼고, Drop 은 제외로 따로", () => {
