@@ -5,10 +5,18 @@
  * 공고 = "이 문의를 이 작업비·마감일로 맡을 사람" 을 작업자 전원에게 여는 것.
  * 가져가는 순간 assignments 에 수락 완료 배정이 생기고, 공고는 다른 작업자에게서 사라진다.
  *
- * 이 파일은 node --test 가 그대로 불러온다 — 런타임 import 를 두지 않는다.
+ * 이 파일은 node --test 가 그대로 불러온다 — 런타임 import 는 똑같이 순수한 .ts 파일만 둔다.
  */
 
-import { ASSIGNMENT_STATUS_LABELS, isAssignmentStatus, vatOf, type FeeTaxMode } from "./assignment-types.ts";
+import {
+  ASSIGNMENT_STATUS_LABELS,
+  balanceOf,
+  isAssignmentStatus,
+  vatOf,
+  type Assignment,
+  type FeeTaxMode,
+} from "./assignment-types.ts";
+import { PRODUCT_LABELS } from "./quote-labels.ts";
 
 /* ── 상태 ───────────────────────────────────────────────────── */
 
@@ -250,6 +258,15 @@ export const ALERT_COLUMN: Record<AlertStage, "alert_50_at" | "alert_25_at" | "a
   10: "alert_10_at",
 };
 
+/** at 시점에 남은 기간의 비율(%). 기간을 계산할 수 없으면 null */
+function remainingPct(p: { claimedAt: string | null; dueDate: string | null }, at: number): number | null {
+  if (!p.claimedAt || !p.dueDate) return null;
+  const start = Date.parse(p.claimedAt);
+  const end = deadlineMs(p.dueDate);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  return ((end - at) / (end - start)) * 100;
+}
+
 /**
  * 지금 보낼 알림 단계. 없으면 null.
  *
@@ -261,15 +278,9 @@ export function dueAlertStage(
   p: AlertState & { claimedAt: string | null; dueDate: string | null },
   now: number,
 ): { send: AlertStage; skip: AlertStage[] } | null {
-  if (!p.claimedAt || !p.dueDate) return null;
-  const start = Date.parse(p.claimedAt);
-  const end = deadlineMs(p.dueDate);
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-  const total = end - start;
-  if (total <= 0 || now >= end) return null;
-
-  const remainingPct = ((end - now) / total) * 100;
-  const crossed = ALERT_STAGES.filter((s) => remainingPct <= s && !alertSentAt(p, s));
+  const remaining = remainingPct(p, now);
+  if (remaining == null || remaining <= 0) return null;
+  const crossed = ALERT_STAGES.filter((s) => remaining <= s && !alertSentAt(p, s));
   if (crossed.length === 0) return null;
   const send = crossed[crossed.length - 1]; // 가장 급한(작은) 단계
   return { send, skip: crossed.filter((s) => s !== send) };
@@ -376,15 +387,15 @@ export function unpackCalendarRef(ref: string): { account: string | null; eventI
 
 /* ── 슬랙 중계 피드 ─────────────────────────────────────────────
  * 맥의 job_slack_relay.py 가 15분마다 GET /api/jobs/feed 로 읽어, 지난 모습과 달라진 것을
- * 슬랙 #biz-페이퍼크래프트사업 에 공고별 스레드로 올린다(docs/job-board-plan.md §7).
- * 운영자 채널이라 고객 이름은 넣되 연락처와 견적가(client_amount)는 넣지 않는다. */
+ * 슬랙에 올린다(docs/job-board-plan.md §7). 고객 이름·연락처와 견적가(client_amount)는 넣지 않는다.
+ *
+ * JobFeedItem 은 옛 중계(공고별 스레드)가 읽는 모습이다 — 맥이 WorkerEvent 를 읽는 새 중계로 바뀌면 지운다. */
 
 export interface JobFeedItem {
   id: string;
   status: JobStatus;
   product: string;
   quantity: string;
-  customer: string;
   /** 작업비 부가세 포함가 */
   feeTotal: number | null;
   dueDate: string | null;
@@ -405,7 +416,7 @@ export interface JobFeedItem {
 
 export function toFeedItem(
   p: JobPosting,
-  quote: { name?: string | null; product?: string | null; quantity?: string | null; productLabel: string } | null,
+  quote: { product?: string | null; quantity?: string | null; productLabel: string } | null,
   assignment: { status: string; progress: number } | null,
   names: ReadonlyMap<string, string>,
 ): JobFeedItem {
@@ -415,7 +426,6 @@ export function toFeedItem(
     status: p.status,
     product: quote?.productLabel || "제작 의뢰",
     quantity: quote?.quantity ?? "",
-    customer: quote?.name ?? "",
     feeTotal: p.artistFee == null ? null : feeBreakdown(p.artistFee).total,
     dueDate: p.dueDate,
     openedAt: p.openedAt,
@@ -429,4 +439,100 @@ export function toFeedItem(
     calendarError: p.calendarError,
     notifyOnly: postingAlertNames(quote?.product, names).join(", ") || null,
   };
+}
+
+/* ── 작업자 알림 사건 (슬랙 #pc-작업자알림) ─────────────────────
+ * 대표님이 볼 다섯 가지 일. 중계는 아직 안 보낸 key 만 올리므로 **같은 일의 key 는 늘 같아야 하고,
+ * 다른 일의 key 는 달라야 한다**. 파일 이름·메모·캘린더 오류처럼 사람이 적은 글은 고객 이름이
+ * 섞일 수 있어 싣지 않는다. */
+
+interface WorkerEventBase {
+  key: string;
+  /** 일어난 시각 — 보내는 순서 */
+  at: string;
+  product: string;
+  quantity: string;
+}
+
+export type WorkerEvent = WorkerEventBase &
+  (
+    | { kind: "opened"; feeTotal: number | null; dueDate: string | null; notifyOnly: string | null }
+    | { kind: "claimed"; worker: string; dueDate: string | null }
+    | { kind: "due"; worker: string; dueDate: string | null; stage: AlertStage }
+    | { kind: "upload"; worker: string; assignmentId: string }
+    | { kind: "payout"; worker: string; part: "deposit" | "balance" }
+  );
+
+type EventAssignment = Pick<
+  Assignment,
+  "id" | "quoteId" | "artistId" | "artistFee" | "depositAmount" | "depositPaidAt" | "balancePaidAt" | "deliverables"
+>;
+
+/** 수량 칸은 문의자가 자유롭게 적는다 — "300", "1,000부" 꼴의 여섯 자리까지만 통과시킨다(이름·전화번호 차단) */
+function plainQuantity(raw: string | null | undefined): string {
+  const q = (raw ?? "").trim();
+  return /^(약\s*)?(\d{1,6}|\d{1,3},\d{3})\s*(개|부|세트|장|매|권|종|식)?$/.test(q) ? q : "";
+}
+
+/**
+ * 그 시각에 실제로 알린 단계인가. 여러 단계를 한꺼번에 지나면 건너뛴 단계에도 시각이 찍히므로(dueAlertStage),
+ * 찍힌 시각에 이미 더 급한 단계까지 지났으면 건너뛴 것이다.
+ */
+function wasAlertStageSent(p: JobPosting, stage: AlertStage): boolean {
+  const at = alertSentAt(p, stage);
+  const remaining = at && remainingPct(p, Date.parse(at));
+  return typeof remaining === "number" && !ALERT_STAGES.some((s) => s < stage && remaining <= s);
+}
+
+export function workerEvents(
+  postings: readonly JobPosting[],
+  assignments: readonly EventAssignment[],
+  quotes: ReadonlyMap<string, { product?: string | null; quantity?: string | null }>,
+  names: ReadonlyMap<string, string>,
+  todayKst: string,
+): WorkerEvent[] {
+  const events: WorkerEvent[] = [];
+  const work = (quoteId: string) => {
+    const q = quotes.get(quoteId);
+    return { product: PRODUCT_LABELS[q?.product ?? ""] ?? "제작 의뢰", quantity: plainQuantity(q?.quantity) };
+  };
+
+  for (const p of postings) {
+    const base = work(p.quoteId);
+    const { dueDate } = p;
+    if (p.openedAt) {
+      events.push({
+        ...base, kind: "opened", key: `opened:${p.id}:${p.openedAt}`, at: p.openedAt, dueDate,
+        feeTotal: p.artistFee == null ? null : feeBreakdown(p.artistFee).total,
+        notifyOnly: postingAlertNames(quotes.get(p.quoteId)?.product, names).join(", ") || null,
+      });
+    }
+    // 배정이 연결되기 전에는 가져가기가 되돌려질 수 있다(claimPosting)
+    if (!p.claimedBy || !p.claimedAt || !p.assignmentId) continue;
+    const worker = workerName(p.claimedBy, names, "작업자");
+    events.push({ ...base, kind: "claimed", key: `claimed:${p.id}:${p.claimedAt}`, at: p.claimedAt, worker, dueDate });
+    for (const stage of ALERT_STAGES) {
+      if (!wasAlertStageSent(p, stage)) continue;
+      // key 에 보낸 시각을 넣지 않는다 — 메일이 실패해 다시 나가면 시각만 바뀐다
+      events.push({ ...base, kind: "due", key: `due:${p.id}:${p.claimedAt}:${stage}`, at: alertSentAt(p, stage)!, worker, dueDate, stage });
+    }
+  }
+
+  // 공고 없이 작업 관리에서 바로 맡긴 배정도 결과물과 지급은 똑같이 생긴다
+  for (const a of assignments) {
+    const base = { ...work(a.quoteId), worker: workerName(a.artistId, names, "작업자") };
+    for (const { uploadedAt } of a.deliverables) {
+      if (uploadedAt) events.push({ ...base, kind: "upload", key: `upload:${a.id}:${uploadedAt}`, at: uploadedAt, assignmentId: a.id });
+    }
+    const paid = [
+      { part: "deposit", amount: a.artistFee == null ? 0 : a.depositAmount ?? 0, at: a.depositPaidAt },
+      { part: "balance", amount: balanceOf(a) ?? 0, at: a.balancePaidAt },
+    ] as const;
+    for (const { part, amount, at } of paid) {
+      // key 에 지급일을 넣지 않는다 — 날짜를 고쳐도 같은 지급이다. 수락 시각도 넣지 않는다 — 수락 전에 준 선금이 두 번 알려진다
+      // 앞날로 적어 둔 지급일은 그날이 되면 알린다
+      if (amount > 0 && at && at <= todayKst) events.push({ ...base, kind: "payout", key: `payout:${a.id}:${part}`, at, part });
+    }
+  }
+  return events.sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
 }
