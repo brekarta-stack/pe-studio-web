@@ -85,7 +85,7 @@ test("보내는 본문이 cc 가 받는 조건을 지킨다 — 기록이 하나
   const body = await loadFunnelReport(new Date("2026-12-26T12:00:00Z"));
   assertAccepted(body, "2026-12-26");
   // 모르는 값은 빼지 않고 null 로 보낸다
-  for (const w of body.weeks) for (const v of Object.values(w.values)) assert.equal(JSON.parse(JSON.stringify(v)).count, null);
+  for (const w of body.weeks) for (const v of Object.values(w.values)) assert.equal(v.count, null);
 });
 
 test("보내는 본문이 cc 가 받는 조건을 지킨다 — 모든 단계에 기록이 있고 옆에 적는 값이 붙을 때", async () => {

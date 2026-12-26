@@ -10,6 +10,7 @@ import { workerTokenMatches } from "@/lib/worker-auth";
  * 받을 주소 CC_FUNNEL_URL 이 없으면 아무것도 보내지 않는다. 주기는 아직 없다(vercel.json 에 올리지 않았다).
  * 월 매출을 보내는 /api/cron/cc-metrics 와 따로 돈다.
  */
+
 function failed(e: unknown) {
   const msg = e instanceof Error ? e.message : String(e);
   console.error("[cron/cc-funnel] failed:", msg);
