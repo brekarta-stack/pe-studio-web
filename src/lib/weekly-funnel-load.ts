@@ -1,16 +1,16 @@
-import "server-only";
-import { loadAnalyticsRows } from "./analytics-load";
-import { isAssignmentStatus } from "./assignment-types";
-import { addDaysKey } from "./kst";
-import { isQuoteSource } from "./quote-types";
-import { readAll } from "./read-all";
-import { supabaseAdmin } from "./supabase-admin";
-import type { FunnelInput } from "./weekly-funnel";
+import { loadAnalyticsRows } from "./analytics-load.ts";
+import { isAssignmentStatus } from "./assignment-types.ts";
+import { addDaysKey } from "./kst.ts";
+import { isQuoteSource } from "./quote-types.ts";
+import { readAll } from "./read-all.ts";
+import { supabaseAdmin } from "./supabase-admin.ts";
+import type { FunnelInput } from "./weekly-funnel.ts";
 
 /** 주간 퍼널에 쓸 줄을 읽기만 한다. 이름·연락처 칸은 읽지 않는다. weeks 는 오래된 주부터 */
 export async function loadFunnelInput(weeks: string[]): Promise<FunnelInput> {
   const from = `${weeks[0]}T00:00:00+09:00`;
   const until = `${addDaysKey(weeks[weeks.length - 1], 6)}T23:59:59.999+09:00`;
+  // 발송일·수금일은 나중에 채워지는 칸이다. 조회 조건에 넣으면 읽는 사이 채워진 줄이 끼어들어 경계가 밀린다 — 다 읽고 거른다
   const [events, quotes, stageEvents, estimates, assignments] = await Promise.all([
     loadAnalyticsRows(from, until),
     readAll((a, b, count) =>
@@ -25,13 +25,12 @@ export async function loadFunnelInput(weeks: string[]): Promise<FunnelInput> {
         .range(a, b)
     ),
     readAll((a, b, count) =>
-      supabaseAdmin.from("estimates").select("id, quote_id, sent_at", { count }).not("sent_at", "is", null).order("created_at").order("id").range(a, b)
+      supabaseAdmin.from("estimates").select("id, quote_id, sent_at", { count }).order("created_at").order("id").range(a, b)
     ),
     readAll((a, b, count) =>
       supabaseAdmin
         .from("assignments")
         .select("quote_id, status, client_amount, client_paid_at", { count })
-        .not("client_paid_at", "is", null)
         .order("created_at").order("id")
         .range(a, b)
     ),
@@ -46,8 +45,8 @@ export async function loadFunnelInput(weeks: string[]): Promise<FunnelInput> {
       closedAt: q.closed_at,
     })),
     stageEvents: stageEvents.map((e) => ({ quoteId: e.quote_id, body: e.body, occurredAt: e.occurred_at })),
-    estimates: estimates.map((e) => ({ id: e.id, quoteId: e.quote_id, sentAt: e.sent_at })),
-    assignments: assignments.map((a) => ({
+    estimates: estimates.filter((e) => e.sent_at).map((e) => ({ id: e.id, quoteId: e.quote_id, sentAt: e.sent_at })),
+    assignments: assignments.filter((a) => a.client_paid_at).map((a) => ({
       quoteId: a.quote_id,
       status: isAssignmentStatus(a.status) ? a.status : "assigned",
       clientAmount: a.client_amount == null ? null : Number(a.client_amount),
