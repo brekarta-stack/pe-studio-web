@@ -3,12 +3,10 @@
  *   node --test tests/analytics-load.test.mjs
  *
  * 있었던 버그: DB 가 한 번에 1,000줄까지만 주는데 화면은 다 받은 줄 알고 세어, 주·월·올해 숫자가 하루씩 더한 것보다 작았다.
- * 줄 수 한도가 있는 가짜 PostgREST 를 띄워 실제 조회 코드로 확인한다.
+ * 줄 수 한도가 있는 가짜 PostgREST 응답을 돌려주며 실제 조회 코드로 확인한다.
  */
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import http from "node:http";
-import test, { after, before, beforeEach } from "node:test";
+import test, { after, beforeEach } from "node:test";
 
 import { resolvePeriod } from "../src/lib/analytics.ts";
 import { loadAnalyticsSummary } from "../src/lib/analytics-load.ts";
@@ -28,41 +26,40 @@ const EVENTS = DAYS.flatMap((day, d) =>
 );
 // 자정을 넘긴 방문 하나 — 이틀에 걸쳐 있지만 한 방문이다
 EVENTS.push(event("pageview", "midnight", "2026-12-15T14:59:00.000Z"), event("pageview", "midnight", "2026-12-15T15:01:00.000Z"));
+// 하루의 마지막 1ms 안 — DB 시각은 마이크로초까지 있다
+EVENTS.push(event("pageview", "last-moment", "2026-12-16T14:59:59.999500+00:00"));
 EVENTS.forEach((e, id) => (e.id = id));
 
 let cap = 1000;
 let failFrom = Infinity;
 /** 첫 조회 직후 저장되는 기록 */
 let late = null;
-const server = http.createServer((req, res) => {
-  const q = new URL(req.url, "http://x").searchParams;
-  const [from, to] = ["gte.", "lte."].map((op) => Date.parse(q.getAll("created_at").find((v) => v.startsWith(op)).slice(4)));
-  const offset = Number(q.get("offset") ?? 0);
-  res.setHeader("content-type", "application/json");
-  if (offset >= failFrom) {
-    res.statusCode = 400;
-    return res.end(JSON.stringify({ message: "읽기 실패", code: "XX000" }));
-  }
-  const direction = q.get("order").startsWith("created_at.desc") ? -1 : 1;
-  const stored = late && offset > 0 ? [...EVENTS, late] : EVENTS;
-  const rows = stored
-    .filter((e) => Date.parse(e.created_at) >= from && Date.parse(e.created_at) <= to)
-    .sort((a, b) => direction * (Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id));
-  const page = rows.slice(offset, offset + Math.min(cap, Number(q.get("limit") ?? Infinity)));
-  const total = req.headers.prefer?.includes("count=exact") ? rows.length : "*";
-  res.setHeader("content-range", `${page.length ? `${offset}-${offset + page.length - 1}` : "*"}/${total}`);
-  res.end(JSON.stringify(page));
-});
+/** 시각 → 마이크로초 (Date 는 밀리초까지만 읽는다) */
+const micros = (iso) => Date.parse(iso) * 1000 + Number(/\.\d{3}(\d{3})/.exec(iso)?.[1] ?? 0);
 
-before(async () => {
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening"); // 포트를 못 열면 여기서 바로 실패한다
-  process.env.SUPABASE_URL = `http://127.0.0.1:${server.address().port}`;
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "test";
-});
+function respond(url, headers) {
+  const q = new URL(url).searchParams;
+  const offset = Number(q.get("offset") ?? 0);
+  if (offset >= failFrom) return Response.json({ message: "읽기 실패", code: "XX000" }, { status: 400 });
+  const compare = { gte: (a, b) => a >= b, gt: (a, b) => a > b, lte: (a, b) => a <= b, lt: (a, b) => a < b };
+  const bounds = q.getAll("created_at").map((v) => [compare[v.split(".")[0]], micros(v.slice(v.indexOf(".") + 1))]);
+  const direction = q.get("order").startsWith("created_at.desc") ? -1 : 1;
+  const rows = (late && offset > 0 ? [...EVENTS, late] : EVENTS)
+    .filter((e) => bounds.every(([ok, limit]) => ok(micros(e.created_at), limit)))
+    .sort((a, b) => direction * (micros(a.created_at) - micros(b.created_at) || a.id - b.id));
+  const page = rows.slice(offset, offset + Math.min(cap, Number(q.get("limit") ?? Infinity)));
+  const total = new Headers(headers).get("prefer")?.includes("count=exact") ? rows.length : "*";
+  return Response.json(page, {
+    headers: { "content-range": `${page.length ? `${offset}-${offset + page.length - 1}` : "*"}/${total}` },
+  });
+}
+
+process.env.SUPABASE_URL = "http://db.test";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "test";
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init) => respond(url, init?.headers);
 after(() => {
-  server.closeAllConnections();
-  server.close();
+  globalThis.fetch = realFetch;
 });
 beforeEach(() => {
   cap = 1000;
