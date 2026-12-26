@@ -76,9 +76,9 @@ funnel -X POST    # cc 로 한 번 보낸다
 
 1. **보기** — `funnel`. 200 과 끝난 주 8개가 나온다. 404 면 아직 배포 전, 401 이면 토큰이 다르다, 500 이면 읽지 못한 것이다. 200 이 아니면 보내지 않는다.
 2. **대조** — 아래가 모두 맞을 때만 보낸다.
-   - 방문: `/admin/analytics?from=<월요일>&to=<일요일>` 의 「방문 (세션)」과 같다.
+   - 방문: `/admin/analytics?from=<월요일>&to=<일요일>` 의 「방문 (세션)」과 같다. 화면이 0 인 주는 본문에 `null`(기록 없음)로 나오는 것이 맞다.
    - 문의 · 견적: 제작 문의의 접수일과 활동 기록, 견적서의 발송일.
-   - 정산: 월 정산의 「수금」.
+   - 정산: 고객 입금일이 그 주 월~일인 배정만 더한 금액. 월 정산의 「수금」은 한 달 합계라 그대로 견주지 않는다.
 3. **한 번 보내기** — `funnel -X POST`. 200 과 `{"ok":true,"sent":[…]}` 이면 저장된 것이다. 502 는 cc 가 받지 않은 것이고 이유가 `error` 에 있다. 503 은 주소나 열쇠가 없는 것이다. 같은 주는 덮어쓰므로 다시 불러도 겹치지 않는다.
 4. **cc 화면** — Vision 의 연간 목표 표 아래에 최근 4주가 1번에서 본 숫자로 보인다.
 
@@ -88,4 +88,9 @@ funnel -X POST    # cc 로 한 번 보낸다
 
 1. `vercel.json` 의 `crons` 에 `{ "path": "/api/cron/cc-funnel", "schedule": "0 23 * * 0" }` — 크론은 UTC 라 일요일 23:00 이 한국 월요일 08:00 이다.
 2. 라우트의 `GET` 이 크론 비밀값(`CRON_SECRET`)으로 불리면 `cronEnabled("cc-funnel")` 을 보고 전송한다. 작업자 토큰으로 부른 `GET` 은 그대로 보기만 한다.
-3. `src/lib/cron-switch-shared.mjs` 의 `CRON_SWITCH_IDS` 에 `cc-funnel` 을 더한다. 줄이 없으면 켬으로 보므로 배포하면 바로 켜진다.
+3. `src/lib/cron-switch-shared.mjs` 의 `CRON_SWITCH_IDS` 에 `cc-funnel` 을 더한다. 줄이 없으면 켬으로 본다.
+
+순서를 지킨다. 배포하는 순간 켜지기 때문이다.
+
+- 켤지와 주기를 대표님이 먼저 정한다.
+- cc 「자동화」에서 끌 수 있게, 맥 실행기의 허용 목록(`agents-bd/scripts/desk_switch.py` 의 `PAPERCRAFT_IDS`)에도 `cc-funnel` 을 먼저 더한다. 없으면 끄기 요청이 거절된다.
