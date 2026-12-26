@@ -31,7 +31,8 @@ function monthOfDate(v: string | null | undefined): string | null {
   return d ? d.slice(0, 7) : null;
 }
 
-function isLive(a: Pick<AssignmentView, "status">): boolean {
+/** 집계에 넣는 배정인가 — 취소만 뺀다 */
+export function isLive(a: Pick<AssignmentView, "status">): boolean {
   return a.status !== "cancelled";
 }
 
