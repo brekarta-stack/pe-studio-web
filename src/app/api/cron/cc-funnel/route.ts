@@ -50,7 +50,7 @@ export async function POST(req: Request) {
       redirect: "manual", // 따라가면 POST 가 GET 으로 바뀌어 본문이 사라진다
     });
     const saved = await res.clone().json().catch(() => null);
-    if (!res.ok || saved?.ok !== true) {
+    if (res.status !== 200 || saved?.ok !== true) {
       const detail = (await res.text()).slice(0, 300);
       console.error("[cron/cc-funnel] cc 가 받지 않았다:", res.status, detail);
       return NextResponse.json({ ok: false, status: res.status, error: detail }, { status: 502 });

@@ -65,19 +65,21 @@ const weekOf = (at: string): string | null => {
 };
 
 const stageByLabel = new Map<string, QuoteStage>(QUOTE_STAGES.map((s) => [STAGE_LABELS[s], s]));
+/** 단계 이름 → 순서. 모르는 이름이면 -1 */
+const rankOf = (stage: QuoteStage | undefined) => (stage ? QUOTE_STAGES.indexOf(stage) : -1);
 
 /**
- * 문의마다 그 단계에 처음 들어간 시각. 앞 단계로 되돌렸으면(잘못 누름) 지우고 다시 센다.
+ * 문의마다 그 단계에 처음 들어간 시각. 앞으로 옮긴 기록만 근거로 쓰고, 그 앞 단계로 되돌렸으면(잘못 누름) 지운다.
  * 단계를 건너뛰었으면 그 단계의 날짜는 기록에 없는 것이다 — 지어내지 않는다.
  */
 function enteredAt(events: StageEvent[], entry: QuoteStage[]): Map<string, string> {
-  const first = QUOTE_STAGES.indexOf(entry[0]);
+  const first = rankOf(entry[0]);
   const out = new Map<string, string>();
   for (const e of [...events].sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))) {
-    const to = stageByLabel.get(e.body.split("→").at(-1)!.trim());
+    const [from, to] = e.body.split("→").map((label) => stageByLabel.get(label.trim()));
     if (!to) continue;
-    if (QUOTE_STAGES.indexOf(to) < first) out.delete(e.quoteId);
-    else if (entry.includes(to) && !out.has(e.quoteId)) out.set(e.quoteId, e.occurredAt);
+    if (rankOf(to) < first) out.delete(e.quoteId);
+    else if (entry.includes(to) && rankOf(from) < rankOf(to) && !out.has(e.quoteId)) out.set(e.quoteId, e.occurredAt);
   }
   return out;
 }

@@ -85,6 +85,12 @@ test("계약 — 계약 확정 또는 바로 제작중, 납품으로 건너뛴 �
   });
   assert.equal(w1.contracted.count, 2);
   assert.equal(w2.contracted.count, 0);
+  // 뒤로 되돌린 기록은 새 계약·새 견적이 아니다
+  const [back] = run({
+    stageEvents: [moved("d", "납품완료 → 제작중", "2026-12-08T03:00:00Z"), moved("e", "계약 확정 → 견적 발송", "2026-12-08T03:00:00Z")],
+  });
+  assert.equal(back.contracted.count, null);
+  assert.equal(back.quoted.count, null);
 });
 
 test("기록이 한 번도 없던 단계는 null, 기록이 시작된 뒤의 빈 주는 0", () => {
