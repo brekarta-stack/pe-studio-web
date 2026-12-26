@@ -14,25 +14,25 @@ export async function loadFunnelInput(weeks: string[]): Promise<FunnelInput> {
   const [events, quotes, stageEvents, estimates, assignments] = await Promise.all([
     loadAnalyticsRows(from, until),
     readAll((a, b, count) =>
-      supabaseAdmin.from("quotes").select("id, source, created_at, dropped_at, closed_at", { count }).order("id").range(a, b)
+      supabaseAdmin.from("quotes").select("id, source, created_at, dropped_at, closed_at", { count }).order("created_at").order("id").range(a, b)
     ),
     readAll((a, b, count) =>
       supabaseAdmin
         .from("lead_activities")
         .select("quote_id, body, occurred_at", { count })
         .eq("kind", "stage")
-        .order("id")
+        .order("created_at").order("id")
         .range(a, b)
     ),
     readAll((a, b, count) =>
-      supabaseAdmin.from("estimates").select("id, quote_id, sent_at", { count }).not("sent_at", "is", null).order("id").range(a, b)
+      supabaseAdmin.from("estimates").select("id, quote_id, sent_at", { count }).not("sent_at", "is", null).order("created_at").order("id").range(a, b)
     ),
     readAll((a, b, count) =>
       supabaseAdmin
         .from("assignments")
         .select("quote_id, status, client_amount, client_paid_at", { count })
         .not("client_paid_at", "is", null)
-        .order("id")
+        .order("created_at").order("id")
         .range(a, b)
     ),
   ]);
