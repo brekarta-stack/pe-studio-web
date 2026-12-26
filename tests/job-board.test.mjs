@@ -524,10 +524,10 @@ test("알림 사건: 건너뛴 마감 단계는 빼고, 메일이 다시 나가�
   assert.equal(at(late), at("2026-12-09T15:14:59+00:00"));
 });
 
-test("알림 사건: 같은 지급은 날짜를 고쳐도 같은 key, 회수 뒤 다시 맡은 배정의 지급은 다른 key", () => {
+test("알림 사건: 같은 지급은 날짜를 고치거나 나중에 수락해도 같은 key", () => {
   const key = (over) => keysOf({ assignments: [assignment({ balancePaidAt: "2026-12-20", ...over })] })[0];
   assert.equal(key(), key({ balancePaidAt: "2026-12-21" }));
-  assert.notEqual(key(), key({ respondedAt: "r2" }));
+  assert.equal(key({ respondedAt: null }), key({ respondedAt: "r2" }), "수락 전에 준 선금");
   assert.deepEqual(keysOf({ assignments: [assignment({ artistFee: null, balancePaidAt: "2026-12-20" })] }), [], "작업비가 없으면 지급도 없다");
   assert.deepEqual(keysOf({ assignments: [assignment({ depositPaidAt: "2026-12-20" })] }), [], "선금이 없으면 선금 지급도 없다");
 });

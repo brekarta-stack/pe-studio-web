@@ -647,10 +647,17 @@ export async function listJobFeed(): Promise<{ items: JobFeedItem[]; events: Wor
   const [postings, assignments, names] = await Promise.all([listPostings(), listAssignments(), artistNames()]);
   const quoteIds = [...new Set([...postings, ...assignments].map((r) => r.quoteId))];
   if (quoteIds.length === 0) return { items: [], events: [] };
-  // 고객 이름·연락처는 조회부터 하지 않는다
-  const { data, error } = await supabaseAdmin.from("quotes").select("id, product, quantity").in("id", quoteIds);
-  if (error) raise(error);
-  const quoteById = new Map((data ?? []).map((q) => [q.id as string, q]));
+  // id 는 조회 주소에 실린다 — 배정이 쌓여도 주소 길이 제한에 걸리지 않게 100개씩 나눈다
+  const chunks = Array.from({ length: Math.ceil(quoteIds.length / 100) }, (_, i) => quoteIds.slice(i * 100, (i + 1) * 100));
+  const rows = await Promise.all(
+    chunks.map(async (ids) => {
+      // 고객 이름·연락처는 조회부터 하지 않는다
+      const { data, error } = await supabaseAdmin.from("quotes").select("id, product, quantity").in("id", ids);
+      if (error) raise(error);
+      return data ?? [];
+    }),
+  );
+  const quoteById = new Map(rows.flat().map((q) => [q.id as string, q]));
   const assignmentById = new Map(assignments.map((a) => [a.id, a]));
   const items = postings.map((p) => {
     const q = quoteById.get(p.quoteId);

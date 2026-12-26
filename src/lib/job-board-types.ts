@@ -465,7 +465,7 @@ export type WorkerEvent = WorkerEventBase &
 
 type EventAssignment = Pick<
   Assignment,
-  "id" | "quoteId" | "artistId" | "artistFee" | "depositAmount" | "depositPaidAt" | "balancePaidAt" | "respondedAt" | "deliverables"
+  "id" | "quoteId" | "artistId" | "artistFee" | "depositAmount" | "depositPaidAt" | "balancePaidAt" | "deliverables"
 >;
 
 /** 수량 칸은 문의자가 자유롭게 적는다 — "300", "1,000부" 꼴만 통과시키고 이름·전화가 섞인 글은 버린다 */
@@ -475,7 +475,7 @@ function plainQuantity(raw: string | null | undefined): string {
 }
 
 /**
- * 메일이 실제로 나간 단계인가. 여러 단계를 한꺼번에 지나면 건너뛴 단계에도 시각이 찍히므로(dueAlertStage),
+ * 그 시각에 실제로 알린 단계인가. 여러 단계를 한꺼번에 지나면 건너뛴 단계에도 시각이 찍히므로(dueAlertStage),
  * 찍힌 시각에 이미 더 급한 단계까지 지났으면 건너뛴 것이다.
  */
 function wasAlertStageSent(p: JobPosting, stage: AlertStage): boolean {
@@ -528,8 +528,8 @@ export function workerEvents(
       { part: "balance", amount: balanceOf(a) ?? 0, at: a.balancePaidAt },
     ] as const;
     for (const { part, amount, at } of paid) {
-      // key 에 지급일을 넣지 않는다 — 날짜를 고쳐도 같은 지급이다. respondedAt 은 회수 뒤 같은 행을 다시 쓴 배정을 가른다
-      if (amount > 0 && at) events.push({ ...base, kind: "payout", key: `payout:${a.id}:${a.respondedAt ?? ""}:${part}`, at, part });
+      // key 에 지급일을 넣지 않는다 — 날짜를 고쳐도 같은 지급이다. 수락 시각도 넣지 않는다 — 수락 전에 준 선금이 두 번 알려진다
+      if (amount > 0 && at) events.push({ ...base, kind: "payout", key: `payout:${a.id}:${part}`, at, part });
     }
   }
   return events.sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
