@@ -109,6 +109,7 @@ test("읽는 사이 새 기록이 저장돼도 이미 있던 기록을 두 번 �
   assert.ok(seen === 0 || seen === 1);
   assert.equal(during.summary.totalPageviews - before.summary.totalPageviews, seen);
   assert.equal(during.summary.totalClicks, before.summary.totalClicks);
+  assert.equal(during.rowCount - before.rowCount, seen);
 });
 
 test("중간에 못 읽으면 일부만 센 숫자를 내지 않고 오류를 알린다", async () => {
