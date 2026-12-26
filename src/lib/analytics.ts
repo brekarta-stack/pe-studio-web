@@ -34,15 +34,12 @@ export interface TrackPayload {
   device?: "mobile" | "desktop";
 }
 
-/** analytics_events 테이블의 한 행 (snake_case, Supabase 반환 형태) */
+/** analytics_events 한 행에서 집계에 쓰는 칸 (snake_case, Supabase 반환 형태) */
 export interface AnalyticsRow {
   type: string;
   path: string;
-  referrer: string | null;
   source: string | null;
   medium: string | null;
-  utm_source: string | null;
-  utm_medium: string | null;
   utm_campaign: string | null;
   /** 방문 검색어 (광고 utm_term 또는 referrer 검색 쿼리) */
   keyword: string | null;

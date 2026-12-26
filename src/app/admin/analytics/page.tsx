@@ -2,17 +2,15 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { supabaseAdmin } from "@/lib/supabase-admin";
 import { unstable_cache } from "next/cache";
 import NoTrackToggle from "@/components/admin/NoTrackToggle";
 import {
-  summarize,
   resolvePeriod,
   sourceLabel,
   MEDIUM_META,
   formatDuration,
-  type AnalyticsRow,
 } from "@/lib/analytics";
+import { loadAnalyticsSummary } from "@/lib/analytics-load";
 import AnalyticsPeriodPicker from "@/components/admin/AnalyticsPeriodPicker";
 import DailyTrendChart from "@/components/admin/DailyTrendChart";
 
@@ -34,27 +32,11 @@ function isMissingTable(message: string, code?: string): boolean {
  * - revalidate 60초: 분석 지표는 실시간일 필요가 없어 ≤60초 신선도 허용.
  * - 호출 측에서 현재시각을 1분 단위로 양자화하므로 '이번 달' 등 now-종료 구간도 키가 안정 → 캐시 적중.
  * - 에러는 throw (캐시에 저장되지 않음) → 일시 오류가 60초 고착되지 않음.
- * - select 는 집계에 쓰는 컬럼만 (id 등 미사용 컬럼 제외).
+ * - 기간의 기록을 끝까지 읽는다 (analytics-load.ts) — 일부만 읽히면 숫자 대신 오류를 보인다.
  */
 const getCachedSummary = unstable_cache(
-  async (fromISO: string, toISO: string, unit: "day" | "month") => {
-    const { data, error } = await supabaseAdmin
-      .from("analytics_events")
-      .select(
-        "type,path,referrer,source,medium,utm_source,utm_medium,utm_campaign,keyword,label,href,duration_ms,session_id,device,created_at",
-      )
-      .gte("created_at", fromISO)
-      .lte("created_at", toISO)
-      .order("created_at", { ascending: false })
-      .limit(50000);
-    if (error) throw Object.assign(new Error(error.message), { code: error.code });
-    const rows = (data ?? []) as AnalyticsRow[];
-    return {
-      summary: summarize(rows, { from: Date.parse(fromISO), to: Date.parse(toISO), unit }),
-      rowCount: rows.length,
-    };
-  },
-  ["analytics-summary-v1"],
+  loadAnalyticsSummary,
+  ["analytics-summary-v2"],
   { revalidate: 60, tags: ["analytics"] },
 );
 
