@@ -92,10 +92,8 @@ function countEntries(entries: Entry[], week: string): FunnelValue {
   };
 }
 
-function visitsIn(pageviews: PageviewRow[], week: string): FunnelValue {
-  const rows = pageviews
-    .filter((r) => weekOf(r.created_at) === week)
-    .map((r) => ({ ...r, type: "pageview" }) as AnalyticsRow);
+function visitsOf(pageviews: PageviewRow[]): FunnelValue {
+  const rows = pageviews.map((r) => ({ ...r, type: "pageview" }) as AnalyticsRow);
   const { totalSessions, sources } = summarize(rows, { from: 0, to: 0, unit: "day" });
   // 한 주 내내 0 이면 방문이 없던 것이 아니라 수집이 멈춘 것이다
   if (totalSessions === 0) return { count: null };
@@ -134,6 +132,7 @@ export function weeklyFunnel(input: FunnelInput, weeks: string[]): FunnelWeek[] 
     )
   );
 
+  const pageviewsByWeek = Map.groupBy(input.pageviews, (r) => weekOf(r.created_at));
   const steps = {
     inquiries: entriesOf(inquiries),
     quoted: entriesOf(quoted),
@@ -144,7 +143,7 @@ export function weeklyFunnel(input: FunnelInput, weeks: string[]): FunnelWeek[] 
   return weeks.map((week) => ({
     week,
     values: {
-      visits: visitsIn(input.pageviews, week),
+      visits: visitsOf(pageviewsByWeek.get(week) ?? []),
       inquiries: countEntries(steps.inquiries, week),
       quoted: countEntries(steps.quoted, week),
       contracted: countEntries(steps.contracted, week),
