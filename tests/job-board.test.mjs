@@ -29,6 +29,7 @@ import {
   postingAlertNames,
   postingRecipients,
   toFeedItem,
+  workerEvents,
   workerName,
   rosterWorkerByEmail,
   safeArtistNext,
@@ -413,21 +414,20 @@ const posting = (over = {}) => ({
   calendarError: null, alert50At: null, alert25At: null, alert10At: null, createdAt: "t", updatedAt: "t", ...over,
 });
 
-test("피드: 운영자 채널용 — 고객 이름·작업비(부가세 포함)·담당·가져간 사람, 견적가와 연락처는 없다", () => {
+test("피드: 작업비(부가세 포함)·담당·가져간 사람만, 고객 이름·견적가·연락처는 없다", () => {
   const item = toFeedItem(
     posting(),
     { name: "홍길동", product: "popup", quantity: "300", productLabel: "팝업북", email: "x@y", phone: "010" },
     { status: "working", progress: 40 },
     new Map(),
   );
-  assert.equal(item.customer, "홍길동");
   assert.equal(item.feeTotal, 1_650_000);
   assert.equal(item.claimedByName, "박형미", "artists 표에 이름이 없으면 명단 이름");
   assert.equal(item.notifyOnly, "박형미");
   assert.equal(item.progress, 40);
   assert.equal(item.assignmentStatus, "작업중", "배정 상태는 앱의 표시 이름으로");
   const json = JSON.stringify(item);
-  assert.doesNotMatch(json, /9900000|x@y|"010"/, "견적가·이메일·전화는 피드에 없다");
+  assert.doesNotMatch(json, /홍길동|9900000|x@y|"010"/, "이름·견적가·이메일·전화는 피드에 없다");
   assert.ok(!("clientAmount" in item));
 });
 
@@ -452,4 +452,94 @@ test("피드 라우트: 맥 작업자 토큰으로만, 읽기 전용(GET)", () =
   const src = read("src/app/api/jobs/feed/route.ts");
   assert.match(src, /if \(!workerTokenMatches\(req\)\) return NextResponse\.json\(\{ error: "Unauthorized" \}, \{ status: 401 \}\)/);
   assert.doesNotMatch(src, /export (async )?function (POST|PUT|PATCH|DELETE)/);
+});
+
+/* ── 작업자 알림 사건 (슬랙 #pc-작업자알림) ──────────────────── */
+
+const assignment = (over = {}) => ({
+  id: "a1", quoteId: "q1", artistId: "artist-03", artistFee: 1_500_000, depositAmount: null, depositPaidAt: null,
+  balancePaidAt: null, respondedAt: "r1", deliverables: [], ...over,
+});
+const popup = new Map([["q1", { product: "popup", quantity: "300부" }]]);
+const eventsOf = ({ postings = [], assignments = [], quotes = popup } = {}) => workerEvents(postings, assignments, quotes, new Map());
+const keysOf = (input) => eventsOf(input).map((e) => e.key);
+const OPENED = "2026-12-01T00:00:00+00:00";
+const CLAIMED = "2026-12-01T14:59:59+00:00"; // 마감(12-11 23:59:59 KST)까지 정확히 10일
+const claimedPosting = (over = {}) => posting({ openedAt: OPENED, claimedAt: CLAIMED, dueDate: "2026-12-11", ...over });
+
+test("알림 사건: 다섯 가지 일이 시각 순서로 하나씩 나온다", () => {
+  const events = eventsOf({
+    postings: [claimedPosting({ alert50At: "2026-12-06T15:00:00+00:00" })],
+    assignments: [assignment({
+      depositAmount: 500_000, depositPaidAt: "2026-12-02", balancePaidAt: "2026-12-20",
+      deliverables: [{ name: "f.pdf", url: "https://x/f.pdf", uploadedAt: "2026-12-08T00:00:00.000Z" }],
+    })],
+  });
+  assert.deepEqual(events.map((e) => e.part ?? e.kind), ["opened", "claimed", "deposit", "due", "upload", "balance"]);
+  const [opened, taken, , due] = events;
+  assert.deepEqual(
+    [opened.product, opened.quantity, opened.feeTotal, opened.dueDate, opened.notifyOnly],
+    ["팝업북", "300부", 1_650_000, "2026-12-11", "박형미"],
+  );
+  assert.equal(taken.worker, "박형미");
+  assert.equal(due.stage, 50);
+});
+
+test("알림 사건: 고객 이름·연락처·견적가·마진은 어느 칸에 있어도 실리지 않는다", () => {
+  const secret = "홍길동 010-1234-5678 hong@corp.kr";
+  const events = eventsOf({
+    postings: [claimedPosting({ memo: secret, calendarError: secret, alert50At: "2026-12-06T15:00:00+00:00", clientAmount: 9_900_000 })],
+    assignments: [{
+      ...assignment({
+        balancePaidAt: "2026-12-20",
+        deliverables: [{ name: `${secret}.pdf`, url: `https://x/${secret}`, uploadedAt: "2026-12-08T00:00:00.000Z" }],
+      }),
+      memo: secret, declineReason: secret, clientAmount: 9_900_000, clientPaidAt: "2026-12-19",
+    }],
+    quotes: new Map([["q1", { name: secret, email: secret, phone: secret, product: secret, quantity: `300 ${secret}` }]]),
+  });
+  assert.equal(events.length, 5);
+  // 9,900,000 견적가 · 8,400,000 마진
+  assert.doesNotMatch(JSON.stringify(events), /홍길동|010|corp|9900000|8400000|2026-12-19/);
+  assert.equal(events[0].product, "제작 의뢰");
+});
+
+test("알림 사건: 수량은 숫자 꼴만 싣는다", () => {
+  const quantity = (q) => eventsOf({ postings: [claimedPosting()], quotes: new Map([["q1", { product: "popup", quantity: q }]]) })[0].quantity;
+  for (const ok of ["300", "1,000부", "약 500개", "1 식"]) assert.equal(quantity(ok), ok);
+  for (const bad of ["01012345678", "010-1234-5678", "300 홍길동", "", null]) assert.equal(quantity(bad), "");
+});
+
+test("알림 사건: 배정이 연결되기 전의 가져가기는 되돌려질 수 있어 알리지 않는다", () => {
+  assert.deepEqual(eventsOf({ postings: [claimedPosting({ assignmentId: null })] }).map((e) => e.kind), ["opened"]);
+});
+
+test("알림 사건: 건너뛴 마감 단계는 빼고, 메일이 다시 나가도 같은 key", () => {
+  const stages = (over) => eventsOf({ postings: [claimedPosting(over)] }).filter((e) => e.kind === "due").map((e) => e.stage);
+  const late = "2026-12-09T14:59:59+00:00"; // 20% 남음 — 25% 만 보내고 50% 는 건너뜀
+  assert.deepEqual(stages({ alert50At: late, alert25At: late }), [25]);
+  // 25% 메일이 실패해 그 표시만 되돌려진 순간 — 건너뛴 50% 를 보낸 것으로 읽지 않는다
+  assert.deepEqual(stages({ alert50At: late, alert25At: null }), []);
+  const at = (alert25At) => keysOf({ postings: [claimedPosting({ alert50At: late, alert25At })] }).at(-1);
+  assert.equal(at(late), at("2026-12-09T15:14:59+00:00"));
+});
+
+test("알림 사건: 같은 지급은 날짜를 고쳐도 같은 key, 회수 뒤 다시 맡은 배정의 지급은 다른 key", () => {
+  const key = (over) => keysOf({ assignments: [assignment({ balancePaidAt: "2026-12-20", ...over })] })[0];
+  assert.equal(key(), key({ balancePaidAt: "2026-12-21" }));
+  assert.notEqual(key(), key({ respondedAt: "r2" }));
+  assert.deepEqual(keysOf({ assignments: [assignment({ artistFee: null, balancePaidAt: "2026-12-20" })] }), [], "작업비가 없으면 지급도 없다");
+  assert.deepEqual(keysOf({ assignments: [assignment({ depositPaidAt: "2026-12-20" })] }), [], "선금이 없으면 선금 지급도 없다");
+});
+
+test("알림 사건: 다시 올린 공고와 다시 가져간 공고는 새 일이다", () => {
+  const first = keysOf({ postings: [claimedPosting()] });
+  const again = keysOf({ postings: [claimedPosting({ openedAt: "2026-12-01T01:00:00+00:00", claimedAt: "2026-12-02T00:00:00+00:00" })] });
+  assert.equal(new Set([...first, ...again]).size, 4);
+});
+
+test("피드 조회: 고객 이름·연락처를 DB 에서 읽지 않는다", () => {
+  const src = read("src/lib/job-board.ts");
+  const body = src.slice(src.indexOf("export async function listJobFeed"));
+  assert.match(body, /from\("quotes"\)\.select\("id, product, quantity"\)/);
 });

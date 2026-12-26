@@ -10,7 +10,7 @@
 
 import { supabaseAdmin } from "./supabase-admin";
 import { getAllArtists } from "./artists";
-import { createAssignment, getAssignment, listAssignmentsByQuote, updateAssignment } from "./assignments";
+import { createAssignment, getAssignment, listAssignments, listAssignmentsByQuote, updateAssignment } from "./assignments";
 import { isActiveStage } from "./assignment-types";
 import { toBrief } from "./artist-portal";
 import type { WorkBrief } from "./artist-portal-types";
@@ -32,7 +32,9 @@ import {
   postingRecipients,
   toFeedItem,
   workerName,
+  workerEvents,
   type JobFeedItem,
+  type WorkerEvent,
   packCalendarRef,
   unpackCalendarRef,
 } from "./job-board-types";
@@ -640,24 +642,17 @@ export async function processDueAlerts(now = Date.now()): Promise<AlertRunResult
 
 /* ── 슬랙 중계 피드 ───────────────────────────────────────── */
 
-/** 공고 전부의 지금 모습 — 맥의 슬랙 중계(job_slack_relay.py)가 지난 모습과 비교한다. 15분마다 불리므로 필요한 칸만 읽는다 */
-export async function listJobFeed(): Promise<JobFeedItem[]> {
-  const [postings, names] = await Promise.all([listPostings(), artistNames()]);
-  if (postings.length === 0) return [];
-  const assignmentIds = postings.flatMap((p) => (p.assignmentId ? [p.assignmentId] : []));
-  const [quotesRes, assignmentsRes] = await Promise.all([
-    supabaseAdmin.from("quotes").select("id, name, product, quantity").in("id", postings.map((p) => p.quoteId)),
-    assignmentIds.length
-      ? supabaseAdmin.from("assignments").select("id, status, progress").in("id", assignmentIds)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  if (quotesRes.error) raise(quotesRes.error);
-  if (assignmentsRes.error) raise(assignmentsRes.error);
-  const quoteById = new Map((quotesRes.data ?? []).map((q) => [q.id as string, q]));
-  const assignmentById = new Map(
-    (assignmentsRes.data ?? []).map((a) => [a.id as string, { status: String(a.status), progress: Number(a.progress) || 0 }]),
-  );
-  return postings.map((p) => {
+/** 맥의 슬랙 중계(job_slack_relay.py)가 15분마다 읽는다. events 는 새 중계, items 는 옛 중계가 쓴다 */
+export async function listJobFeed(): Promise<{ items: JobFeedItem[]; events: WorkerEvent[] }> {
+  const [postings, assignments, names] = await Promise.all([listPostings(), listAssignments(), artistNames()]);
+  const quoteIds = [...new Set([...postings, ...assignments].map((r) => r.quoteId))];
+  if (quoteIds.length === 0) return { items: [], events: [] };
+  // 고객 이름·연락처는 조회부터 하지 않는다
+  const { data, error } = await supabaseAdmin.from("quotes").select("id, product, quantity").in("id", quoteIds);
+  if (error) raise(error);
+  const quoteById = new Map((data ?? []).map((q) => [q.id as string, q]));
+  const assignmentById = new Map(assignments.map((a) => [a.id, a]));
+  const items = postings.map((p) => {
     const q = quoteById.get(p.quoteId);
     return toFeedItem(
       p,
@@ -666,4 +661,5 @@ export async function listJobFeed(): Promise<JobFeedItem[]> {
       names,
     );
   });
+  return { items, events: workerEvents(postings, assignments, quoteById, names) };
 }
