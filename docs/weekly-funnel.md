@@ -92,10 +92,10 @@ funnel -X POST    # cc 로 한 번 보낸다
 
 ### 켜는 순서
 
-배포하는 순간 켜진다. 스위치를 먼저 잇는다.
+배포하는 순간 켜진다. 첫 월요일 08:00 전에 5번까지 끝낼 수 있을 때 시작한다(일요일 21시 배포는 피한다).
 
 1. 첫 전송의 숫자가 맞는 것을 확인한다(위 절).
 2. `agents-bd` 의 허용 목록(`scripts/desk_switch.py` `PAPERCRAFT_IDS`)을 합치고 맥 실행기를 다시 켠다. 그 전에는 끄기 요청이 거절된다.
-3. `agent-config` 의 자동화 목록(`config/automations-extra.json` · `bin/ops-board.py`)을 합친다. cc 「자동화」에 줄이 생긴다.
-4. 이 저장소의 예약을 합쳐 배포한다.
-5. 첫 월요일 08:00 전에 cc 「자동화」에서 껐다 켜 보고, `GET /api/cron/switch` 에 `cc-funnel` 이 켬으로 나오는지 본다.
+3. 이 저장소의 예약을 합쳐 배포한다. `GET /api/cron/switch` 에 `cc-funnel` 이 켬으로 나오는지 본다.
+4. `agent-config` 의 자동화 목록(`config/automations-extra.json` · `bin/ops-board.py`)을 합친다. cc 「자동화」에 줄이 생긴다. 배포보다 먼저 합치면 아직 돌지 않는 예약이 켬으로 보인다.
+5. cc 「자동화」에서 껐다 켜 본다. 월요일 08:00 까지 끄기가 되지 않으면 `POST /api/cron/switch` 에 `{"id":"cc-funnel","enabled":false}` 로 직접 끈다.
