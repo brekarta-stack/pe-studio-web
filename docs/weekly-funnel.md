@@ -2,13 +2,13 @@
 
 방문 → 문의 → 견적 → 계약 → 납품 → 정산을 주마다 센 숫자를 cc(업무 관제)로 보낸다. 2026-12-26 대표님 요청.
 
-**상태(2026-12-26): 자동 전송은 꺼져 있다.** cc 의 입구와 화면은 운영에 있고, 받을 주소(`CC_FUNNEL_URL`)도 Vercel 운영 설정에 넣었다. `POST` 를 부르기 전에는 아무것도 보내지 않는다.
+**상태:** 매주 월요일 08:00(한국 시간)에 끝난 8주를 cc 로 보낸다. 요일과 시각은 2026-12-26 대표님이 정했다. cc 「자동화」에서 끄고 켠다.
 
 | 무엇 | 어디 |
 |---|---|
 | 계산(순수 함수) | `src/lib/weekly-funnel.ts` (시험 `tests/weekly-funnel.test.mjs`) |
 | 읽기 | `src/lib/weekly-funnel-load.ts` |
-| 라우트 | `/api/cron/cc-funnel` — `GET` 은 보기만, `POST` 는 전송. 둘 다 맥 작업자 토큰 |
+| 라우트 | `/api/cron/cc-funnel` — 예약이 부르면 전송. 맥 작업자 토큰으로는 `GET` 이 보기만, `POST` 가 전송 (시험 `tests/cc-funnel-route.test.mjs`) |
 | 월 매출 전송 | `/api/cron/cc-metrics` — 따로 돈다. 이 기능이 건드리지 않는다 |
 
 ## 단계별 정의
@@ -82,16 +82,20 @@ funnel -X POST    # cc 로 한 번 보낸다
 3. **한 번 보내기** — `funnel -X POST`. 200 과 `{"ok":true,"sent":[…]}` 이면 저장된 것이다. 502 는 cc 가 받지 않은 것이고 이유가 `error` 에 있다. 503 은 주소나 열쇠가 없는 것이다. 같은 주는 덮어쓰므로 다시 불러도 겹치지 않는다.
 4. **cc 화면** — Vision 의 연간 목표 표 아래에 최근 4주가 1번에서 본 숫자로 보인다.
 
-## 매주 자동으로 보내기 (아직 켜지 않았다)
+## 매주 자동으로 보내기
 
-월 매출(`cc-metrics`)처럼 Vercel 크론으로 건다. 지금은 크론이 부르면 401 이라 아래 세 곳을 한 PR 로 고쳐 배포해야 돈다.
+월 매출(`cc-metrics`)처럼 Vercel 크론이 부른다. `vercel.json` 의 `0 23 * * 0` 은 UTC 라 한국 월요일 08:00 이다.
 
-1. `vercel.json` 의 `crons` 에 `{ "path": "/api/cron/cc-funnel", "schedule": "0 23 * * 0" }` — 크론은 UTC 라 일요일 23:00 이 한국 월요일 08:00 이다.
-2. 라우트의 `GET` 이 크론 비밀값(`CRON_SECRET`)으로 불리면 `cronEnabled("cc-funnel")` 을 보고 전송한다. 작업자 토큰으로 부른 `GET` 은 그대로 보기만 한다.
-3. `src/lib/cron-switch-shared.mjs` 의 `CRON_SWITCH_IDS` 에 `cc-funnel` 을 더한다. 줄이 없으면 켬으로 본다.
+- **끄고 켜기** — cc 「자동화」의 「cc 로 주간 퍼널 보내기」(`cron_switches` 의 `cc-funnel`). 줄이 없거나 스위치를 못 읽으면 켬으로 본다. 꺼 두어도 손으로 보내는 `POST` 는 된다.
+- **실패** — 500 · 502 · 503 과 오류 로그(`[cron/cc-funnel]`)가 Vercel 에 남는다. 따로 알림은 오지 않고 다시 시도하지도 않는다. cc 의 퍼널 표 머리에 있는 받은 때가 이번 월요일이 아니면 실패한 것이다. `funnel -X POST` 로 다시 보낸다. 그대로 두어도 다음 주에 8주를 다시 보내며 채워진다.
+- **조회 수** — 한 번에 DB 조회 12번 안팎(스위치 1, 문의 · 활동 기록 · 견적서 · 배정 1번씩, 방문 기록 1,000줄마다 1번)과 cc 전송 1번. 월요일에만 돌아 하루 평균 2번이 안 된다. 2026-12-26 에 8주 방문 기록을 약 6,600줄로 어림해 가짜 DB 로 셌다. 방문이 늘면 1,000줄마다 1번씩 는다.
 
-순서를 지킨다. 배포하는 순간 켜지기 때문이다.
+### 켜는 순서
 
-- 켤지와 주기를 대표님이 먼저 정한다.
-- cc 「자동화」에서 끌 수 있게 맥 쪽을 먼저 잇는다. `cc-metrics` 가 적힌 자리마다 `cc-funnel` 을 더한다: 맥 실행기의 허용 목록(`agents-bd/scripts/desk_switch.py` 의 `PAPERCRAFT_IDS`), 자동화 목록(`agent-config/config/automations-extra.json`), 목록과 스위치를 잇는 표(`agent-config/bin/ops-board.py`).
-- 배포한 뒤 첫 월요일 전에 cc 「자동화」에 보이는지, 껐다 켜지는지 확인한다.
+배포하는 순간 켜진다. 스위치를 먼저 잇는다.
+
+1. 첫 전송의 숫자가 맞는 것을 확인한다(위 절).
+2. `agents-bd` 의 허용 목록(`scripts/desk_switch.py` `PAPERCRAFT_IDS`)을 합치고 맥 실행기를 다시 켠다. 그 전에는 끄기 요청이 거절된다.
+3. `agent-config` 의 자동화 목록(`config/automations-extra.json` · `bin/ops-board.py`)을 합친다. cc 「자동화」에 줄이 생긴다.
+4. 이 저장소의 예약을 합쳐 배포한다.
+5. 첫 월요일 08:00 전에 cc 「자동화」에서 껐다 켜 보고, `GET /api/cron/switch` 에 `cc-funnel` 이 켬으로 나오는지 본다.

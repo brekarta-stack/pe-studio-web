@@ -18,6 +18,16 @@ export function workerTokenMatches(req: Request): boolean {
     req.headers.get("x-intake-token")?.trim() ||
     (bearer && /^Bearer\s+/i.test(bearer) ? bearer.replace(/^Bearer\s+/i, "").trim() : "");
   if (!given) return false;
+  return sameSecret(given, expected);
+}
+
+/** Vercel 크론이 부른 것인가 — `Authorization: Bearer CRON_SECRET`. 환경변수가 없으면 닫는다. */
+export function vercelCronMatches(req: Request): boolean {
+  const secret = process.env.CRON_SECRET?.trim();
+  return !!secret && sameSecret(req.headers.get("authorization") ?? "", `Bearer ${secret}`);
+}
+
+function sameSecret(given: string, expected: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
