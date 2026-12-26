@@ -1,5 +1,5 @@
 import "server-only";
-import { listAssignmentViews } from "./assignments";
+import { isAssignmentStatus } from "./assignment-types";
 import { addDaysKey } from "./kst";
 import { isQuoteSource } from "./quote-types";
 import { supabaseAdmin } from "./supabase-admin";
@@ -45,15 +45,21 @@ export async function loadFunnelInput(weeks: string[]): Promise<FunnelInput> {
       supabaseAdmin
         .from("lead_activities")
         .select("quote_id, body, occurred_at")
-        // convert = 제안 영업 → 상담중, system = 전환 취소(→ 팔로업)
-        .in("kind", ["stage", "convert", "system"])
+        .eq("kind", "stage")
         .order("id")
         .range(a, b)
     ),
     readAll((a, b) =>
       supabaseAdmin.from("estimates").select("id, quote_id, sent_at").not("sent_at", "is", null).order("id").range(a, b)
     ),
-    listAssignmentViews(),
+    readAll((a, b) =>
+      supabaseAdmin
+        .from("assignments")
+        .select("quote_id, status, client_amount, client_paid_at")
+        .not("client_paid_at", "is", null)
+        .order("id")
+        .range(a, b)
+    ),
   ]);
   return {
     pageviews,
@@ -66,6 +72,11 @@ export async function loadFunnelInput(weeks: string[]): Promise<FunnelInput> {
     })),
     stageEvents: stageEvents.map((e) => ({ quoteId: e.quote_id, body: e.body, occurredAt: e.occurred_at })),
     estimates: estimates.map((e) => ({ id: e.id, quoteId: e.quote_id, sentAt: e.sent_at })),
-    assignments,
+    assignments: assignments.map((a) => ({
+      quoteId: a.quote_id,
+      status: isAssignmentStatus(a.status) ? a.status : "assigned",
+      clientAmount: a.client_amount == null ? null : Number(a.client_amount),
+      clientPaidAt: a.client_paid_at,
+    })),
   };
 }

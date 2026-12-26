@@ -47,8 +47,10 @@ export async function POST(req: Request) {
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
+      redirect: "manual", // 따라가면 POST 가 GET 으로 바뀌어 본문이 사라진다
     });
-    if (!res.ok) {
+    const saved = await res.clone().json().catch(() => null);
+    if (!res.ok || saved?.ok !== true) {
       const detail = (await res.text()).slice(0, 300);
       console.error("[cron/cc-funnel] cc 가 받지 않았다:", res.status, detail);
       return NextResponse.json({ ok: false, status: res.status, error: detail }, { status: 502 });

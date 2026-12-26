@@ -37,6 +37,7 @@ test("방문 — 같은 방문은 한 번, 직접 유입을 따로, 통째로 �
       view("s1", "naver", "2026-12-08T01:00:00Z"),
       view("s1", "naver", "2026-12-09T01:00:00Z"),
       view("s2", "direct", "2026-12-13T14:59:59Z"), // 일요일 23:59 KST
+      view(null, "direct", "2026-12-09T01:00:00Z"), // 식별자 없는 줄 — 어느 쪽에도 세지 않는다
     ],
   });
   assert.deepEqual(w1.visits, { count: 2, extra: { label: "직접 유입", value: 1, unit: "건" } });
@@ -109,7 +110,8 @@ test("정산 — 주간 입금액의 합이 월 정산의 수금과 같다", () 
     paid({ id: "d", quoteId: "q3", clientAmount: 9_000_000, status: "cancelled" }),
     paid({ id: "e", quoteId: "q4", clientPaidAt: null }),
   ];
-  const [w1, w2] = run({ assignments });
+  // 입금 뒤 Drop 한 문의도 월 정산처럼 센다
+  const [w1, w2] = run({ assignments, quotes: [quote("q2", { droppedAt: "2026-12-21T00:00:00Z" })] });
   assert.deepEqual(w1.settled, { count: 1, extra: { label: "입금", value: 1_500_000, unit: "KRW" } });
   assert.deepEqual(w2.settled, { count: 1, extra: { label: "입금", value: 300_000, unit: "KRW" } });
   assert.equal(w1.settled.extra.value + w2.settled.extra.value, summarizeMonth(assignments, "2026-12").received);

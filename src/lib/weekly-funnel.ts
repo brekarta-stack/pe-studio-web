@@ -5,6 +5,7 @@
  * 공통 규칙
  *   · 한 주 = 월요일~일요일, 한국 달력. 끝난 주만 센다.
  *   · 한 건은 단계마다 한 번만 센다. Drop 한 건은 관리자 목록처럼 빼고 「제외」로 따로 적는다.
+ *     정산만 예외 — 입금은 이미 일어난 일이라 월 정산처럼 Drop 과 상관없이 센다.
  *   · 기록이 없는 것과 0 을 가른다 — 그 단계의 기록이 그 주까지 한 번도 없었으면 null(「기록 없음」).
  */
 import { summarize } from "./analytics.ts";
@@ -35,6 +36,7 @@ export type PageviewRow = Pick<AnalyticsRow, "session_id" | "source" | "medium" 
 export type FunnelQuote = Pick<QuoteSubmission, "id" | "source" | "createdAt" | "droppedAt" | "closedAt">;
 /** 단계가 바뀐 활동 기록 — body 는 「신규 접수 → 견적 발송」 */
 export type StageEvent = { quoteId: string; body: string; occurredAt: string };
+export type FunnelAssignment = Pick<AssignmentView, "quoteId" | "status" | "clientAmount" | "clientPaidAt">;
 export type SentEstimate = { id: string; quoteId: string | null; sentAt: string };
 
 export interface FunnelInput {
@@ -42,7 +44,7 @@ export interface FunnelInput {
   quotes: FunnelQuote[];
   stageEvents: StageEvent[];
   estimates: SentEstimate[];
-  assignments: AssignmentView[];
+  assignments: FunnelAssignment[];
 }
 
 /** 그 날짜가 속한 주의 월요일 */
@@ -93,7 +95,8 @@ function countEntries(entries: Entry[], week: string): FunnelValue {
 }
 
 function visitsOf(pageviews: PageviewRow[]): FunnelValue {
-  const rows = pageviews.map((r) => ({ ...r, type: "pageview" }) as AnalyticsRow);
+  // 방문 식별자가 없는 줄은 방문 수에 들지 않는다 — 직접 유입도 같은 줄로 센다
+  const rows = pageviews.filter((r) => r.session_id).map((r) => ({ ...r, type: "pageview" }) as AnalyticsRow);
   const { totalSessions, sources } = summarize(rows, { from: 0, to: 0, unit: "day" });
   // 한 주 내내 0 이면 방문이 없던 것이 아니라 수집이 멈춘 것이다
   if (totalSessions === 0) return { count: null };
@@ -101,7 +104,7 @@ function visitsOf(pageviews: PageviewRow[]): FunnelValue {
   return { count: totalSessions, extra: { label: "직접 유입", value: direct, unit: "건" } };
 }
 
-function receivedIn(assignments: AssignmentView[], week: string): FunnelValue {
+function receivedIn(assignments: FunnelAssignment[], week: string): FunnelValue {
   const paid = assignments.flatMap((a) => (isLive(a) && a.clientPaidAt ? [{ a, week: weekOf(a.clientPaidAt) }] : []));
   if (!paid.some((p) => p.week !== null && p.week <= week)) return { count: null };
   const mine = paid.filter((p) => p.week === week).map((p) => p.a);
