@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { FUNNEL_STEPS, lastFullWeeks, weeklyFunnel } from "@/lib/weekly-funnel";
-import { loadFunnelInput } from "@/lib/weekly-funnel-load";
+import { loadFunnelReport } from "@/lib/weekly-funnel-load";
 import { workerTokenMatches } from "@/lib/worker-auth";
 
 /**
@@ -8,16 +7,9 @@ import { workerTokenMatches } from "@/lib/worker-auth";
  *
  * GET  = 보낼 내용을 보기만 한다. POST = cc 로 보낸다. 둘 다 맥 작업자 토큰(OUTREACH_INTAKE_TOKEN)으로만 열린다.
  * 끝난 주 8개를 매번 다시 보내고 cc 가 주마다 덮어쓴다 — 몇 번을 불러도 겹쳐 쌓이지 않고, 늦게 고친 기록도 따라간다.
- * 받을 주소 CC_FUNNEL_URL 이 없으면 아무것도 보내지 않는다. 아직 주기도 없다(vercel.json 에 올리지 않았다).
+ * 받을 주소 CC_FUNNEL_URL 이 없으면 아무것도 보내지 않는다. 주기는 아직 없다(vercel.json 에 올리지 않았다).
  * 월 매출을 보내는 /api/cron/cc-metrics 와 따로 돈다.
  */
-const WEEKS = 8;
-
-async function report() {
-  const weeks = lastFullWeeks(new Date(), WEEKS);
-  return { steps: FUNNEL_STEPS, weeks: weeklyFunnel(await loadFunnelInput(weeks), weeks) };
-}
-
 function failed(e: unknown) {
   const msg = e instanceof Error ? e.message : String(e);
   console.error("[cron/cc-funnel] failed:", msg);
@@ -29,7 +21,7 @@ const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status
 export async function GET(req: Request) {
   if (!workerTokenMatches(req)) return unauthorized();
   try {
-    return NextResponse.json(await report());
+    return NextResponse.json(await loadFunnelReport(new Date()));
   } catch (e) {
     return failed(e);
   }
@@ -41,7 +33,7 @@ export async function POST(req: Request) {
   const key = process.env.CC_METRICS_KEY?.trim();
   if (!url || !key) return NextResponse.json({ ok: false, error: "CC_FUNNEL_URL 또는 CC_METRICS_KEY 가 없다" }, { status: 503 });
   try {
-    const body = await report();
+    const body = await loadFunnelReport(new Date());
     const res = await fetch(url, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },

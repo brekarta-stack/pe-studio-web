@@ -4,7 +4,17 @@ import { addDaysKey } from "./kst.ts";
 import { isQuoteSource } from "./quote-types.ts";
 import { readAll } from "./read-all.ts";
 import { supabaseAdmin } from "./supabase-admin.ts";
+import { FUNNEL_STEPS, lastFullWeeks, weeklyFunnel } from "./weekly-funnel.ts";
 import type { FunnelInput } from "./weekly-funnel.ts";
+
+/** 매번 다시 보내는 끝난 주의 수. cc 는 한 번에 26주까지 받는다 */
+const WEEKS = 8;
+
+/** cc 로 보내는 본문. 받는 규칙은 docs/weekly-funnel.md 「받는 조건」 */
+export async function loadFunnelReport(now: Date) {
+  const weeks = lastFullWeeks(now, WEEKS);
+  return { steps: FUNNEL_STEPS, weeks: weeklyFunnel(await loadFunnelInput(weeks), weeks) };
+}
 
 /** 주간 퍼널에 쓸 줄을 읽기만 한다. 이름·연락처 칸은 읽지 않는다. weeks 는 오래된 주부터 */
 export async function loadFunnelInput(weeks: string[]): Promise<FunnelInput> {
