@@ -100,7 +100,8 @@ test("계약 — 계약 확정 또는 바로 제작중, 납품으로 건너뛴 �
   assert.equal(w2.contracted.count, 0);
   // 뒤로 되돌린 기록은 새 계약·새 견적이 아니다
   const [back] = run({
-    stageEvents: [moved("d", "납품완료 → 제작중", "2026-12-08T03:00:00Z"), moved("e", "계약 확정 → 견적 발송", "2026-12-08T03:00:00Z")],
+    stageEvents: [moved("d", "납품완료 → 제작중", "2026-12-08T03:00:00Z"), moved("e", "계약 확정 → 견적 발송", "2026-12-08T03:00:00Z"),
+      moved("f", "계약 확정 → 제작중", "2026-12-08T03:00:00Z")], // 확정한 날의 기록이 없는 옛 계약 — 이번 주 계약이 아니다
   });
   assert.equal(back.contracted.count, null);
   assert.equal(back.quoted.count, null);
