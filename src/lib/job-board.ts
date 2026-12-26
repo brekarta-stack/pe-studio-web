@@ -668,5 +668,5 @@ export async function listJobFeed(): Promise<{ items: JobFeedItem[]; events: Wor
       names,
     );
   });
-  return { items, events: workerEvents(postings, assignments, quoteById, names) };
+  return { items, events: workerEvents(postings, assignments, quoteById, names, kstDateKey()) };
 }

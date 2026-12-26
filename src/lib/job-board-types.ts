@@ -468,10 +468,10 @@ type EventAssignment = Pick<
   "id" | "quoteId" | "artistId" | "artistFee" | "depositAmount" | "depositPaidAt" | "balancePaidAt" | "deliverables"
 >;
 
-/** 수량 칸은 문의자가 자유롭게 적는다 — "300", "1,000부" 꼴만 통과시키고 이름·전화가 섞인 글은 버린다 */
+/** 수량 칸은 문의자가 자유롭게 적는다 — "300", "1,000부" 꼴의 여섯 자리까지만 통과시킨다(이름·전화번호 차단) */
 function plainQuantity(raw: string | null | undefined): string {
   const q = (raw ?? "").trim();
-  return /^(약\s*)?\d[\d,]{0,8}\s*(개|부|세트|장|매|권|종|식)?$/.test(q) ? q : "";
+  return /^(약\s*)?(\d{1,6}|\d{1,3},\d{3})\s*(개|부|세트|장|매|권|종|식)?$/.test(q) ? q : "";
 }
 
 /**
@@ -489,6 +489,7 @@ export function workerEvents(
   assignments: readonly EventAssignment[],
   quotes: ReadonlyMap<string, { product?: string | null; quantity?: string | null }>,
   names: ReadonlyMap<string, string>,
+  todayKst: string,
 ): WorkerEvent[] {
   const events: WorkerEvent[] = [];
   const work = (quoteId: string) => {
@@ -529,7 +530,8 @@ export function workerEvents(
     ] as const;
     for (const { part, amount, at } of paid) {
       // key 에 지급일을 넣지 않는다 — 날짜를 고쳐도 같은 지급이다. 수락 시각도 넣지 않는다 — 수락 전에 준 선금이 두 번 알려진다
-      if (amount > 0 && at) events.push({ ...base, kind: "payout", key: `payout:${a.id}:${part}`, at, part });
+      // 앞날로 적어 둔 지급일은 그날이 되면 알린다
+      if (amount > 0 && at && at <= todayKst) events.push({ ...base, kind: "payout", key: `payout:${a.id}:${part}`, at, part });
     }
   }
   return events.sort((x, y) => Date.parse(x.at) - Date.parse(y.at));

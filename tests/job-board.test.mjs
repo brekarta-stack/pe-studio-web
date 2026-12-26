@@ -461,7 +461,7 @@ const assignment = (over = {}) => ({
   balancePaidAt: null, respondedAt: "r1", deliverables: [], ...over,
 });
 const popup = new Map([["q1", { product: "popup", quantity: "300부" }]]);
-const eventsOf = ({ postings = [], assignments = [], quotes = popup } = {}) => workerEvents(postings, assignments, quotes, new Map());
+const eventsOf = ({ postings = [], assignments = [], quotes = popup } = {}) => workerEvents(postings, assignments, quotes, new Map(), "2026-12-26");
 const keysOf = (input) => eventsOf(input).map((e) => e.key);
 const OPENED = "2026-12-01T00:00:00+00:00";
 const CLAIMED = "2026-12-01T14:59:59+00:00"; // 마감(12-11 23:59:59 KST)까지 정확히 10일
@@ -507,7 +507,7 @@ test("알림 사건: 고객 이름·연락처·견적가·마진은 어느 칸�
 test("알림 사건: 수량은 숫자 꼴만 싣는다", () => {
   const quantity = (q) => eventsOf({ postings: [claimedPosting()], quotes: new Map([["q1", { product: "popup", quantity: q }]]) })[0].quantity;
   for (const ok of ["300", "1,000부", "약 500개", "1 식"]) assert.equal(quantity(ok), ok);
-  for (const bad of ["01012345678", "010-1234-5678", "300 홍길동", "", null]) assert.equal(quantity(bad), "");
+  for (const bad of ["01012345678", "027001234", "15881234", "010-1234-5678", "300 홍길동", "", null]) assert.equal(quantity(bad), "");
 });
 
 test("알림 사건: 배정이 연결되기 전의 가져가기는 되돌려질 수 있어 알리지 않는다", () => {
@@ -528,6 +528,8 @@ test("알림 사건: 같은 지급은 날짜를 고치거나 나중에 수락해
   const key = (over) => keysOf({ assignments: [assignment({ balancePaidAt: "2026-12-20", ...over })] })[0];
   assert.equal(key(), key({ balancePaidAt: "2026-12-21" }));
   assert.equal(key({ respondedAt: null }), key({ respondedAt: "r2" }), "수락 전에 준 선금");
+  assert.equal(key({ balancePaidAt: "2026-12-26" }), key());
+  assert.equal(key({ balancePaidAt: "2026-12-27" }), undefined, "앞날 지급일은 아직 지급이 아니다");
   assert.deepEqual(keysOf({ assignments: [assignment({ artistFee: null, balancePaidAt: "2026-12-20" })] }), [], "작업비가 없으면 지급도 없다");
   assert.deepEqual(keysOf({ assignments: [assignment({ depositPaidAt: "2026-12-20" })] }), [], "선금이 없으면 선금 지급도 없다");
 });
