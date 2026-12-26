@@ -12,7 +12,8 @@ type DbError = { message: string; code?: string };
 type Page<T> = PromiseLike<{ data: T[] | null; error: DbError | null; count: number | null }>;
 
 /**
- * page 는 순서가 고정된 조회여야 한다(고유한 열까지 order). count 는 첫 조회에만 "exact" 로 온다 — select 에 그대로 넘긴다.
+ * page 는 순서가 고정된 조회여야 한다(고유한 열까지 order). 새 줄이 끝에 붙는 순서로 읽어야 도중에 저장된 줄이 경계를 밀지 않는다.
+ * count 는 첫 조회에만 "exact" 로 온다 — select 에 그대로 넘긴다.
  * 한 쪽이라도 못 읽거나 줄 수가 모자라면 던진다. 일부만 읽은 결과를 돌려주지 않는다.
  */
 export async function readAll<T>(page: (from: number, to: number, count?: "exact") => Page<T>): Promise<T[]> {

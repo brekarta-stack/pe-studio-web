@@ -6,6 +6,7 @@
  * 줄 수 한도가 있는 가짜 PostgREST 를 띄워 실제 조회 코드로 확인한다.
  */
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import http from "node:http";
 import test, { after, before, beforeEach } from "node:test";
 
@@ -31,6 +32,8 @@ EVENTS.forEach((e, id) => (e.id = id));
 
 let cap = 1000;
 let failFrom = Infinity;
+/** 첫 조회 직후 저장되는 기록 */
+let late = null;
 const server = http.createServer((req, res) => {
   const q = new URL(req.url, "http://x").searchParams;
   const [from, to] = ["gte.", "lte."].map((op) => Date.parse(q.getAll("created_at").find((v) => v.startsWith(op)).slice(4)));
@@ -40,9 +43,11 @@ const server = http.createServer((req, res) => {
     res.statusCode = 400;
     return res.end(JSON.stringify({ message: "읽기 실패", code: "XX000" }));
   }
-  const rows = EVENTS.filter((e) => Date.parse(e.created_at) >= from && Date.parse(e.created_at) <= to).sort(
-    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id
-  );
+  const direction = q.get("order").startsWith("created_at.desc") ? -1 : 1;
+  const stored = late && offset > 0 ? [...EVENTS, late] : EVENTS;
+  const rows = stored
+    .filter((e) => Date.parse(e.created_at) >= from && Date.parse(e.created_at) <= to)
+    .sort((a, b) => direction * (Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id));
   const page = rows.slice(offset, offset + Math.min(cap, Number(q.get("limit") ?? Infinity)));
   const total = req.headers.prefer?.includes("count=exact") ? rows.length : "*";
   res.setHeader("content-range", `${page.length ? `${offset}-${offset + page.length - 1}` : "*"}/${total}`);
@@ -50,7 +55,8 @@ const server = http.createServer((req, res) => {
 });
 
 before(async () => {
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening"); // 포트를 못 열면 여기서 바로 실패한다
   process.env.SUPABASE_URL = `http://127.0.0.1:${server.address().port}`;
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test";
 });
@@ -61,6 +67,7 @@ after(() => {
 beforeEach(() => {
   cap = 1000;
   failFrom = Infinity;
+  late = null;
 });
 
 /** 화면이 하는 그대로 — 주소의 from/to → 기간 → 집계 */
@@ -92,6 +99,16 @@ test("서버 한도가 1,000보다 작아도 끝까지 읽는다", async () => {
 
 test("기록이 없는 기간은 0줄", async () => {
   assert.equal((await view("2026-11-01", "2026-11-02")).rowCount, 0);
+});
+
+test("읽는 사이 새 기록이 저장돼도 이미 있던 기록을 두 번 세거나 빠뜨리지 않는다", async () => {
+  const before = await view(DAYS[0], DAYS[6]);
+  late = { ...event("pageview", "late", "2026-12-20T14:59:59.000Z"), id: EVENTS.length };
+  const during = await view(DAYS[0], DAYS[6]);
+  const seen = during.summary.totalSessions - before.summary.totalSessions; // 새 기록은 들어가도, 다음에 들어가도 된다
+  assert.ok(seen === 0 || seen === 1);
+  assert.equal(during.summary.totalPageviews - before.summary.totalPageviews, seen);
+  assert.equal(during.summary.totalClicks, before.summary.totalClicks);
 });
 
 test("중간에 못 읽으면 일부만 센 숫자를 내지 않고 오류를 알린다", async () => {

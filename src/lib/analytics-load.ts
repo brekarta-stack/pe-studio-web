@@ -7,17 +7,19 @@ import { readAll } from "./read-all.ts";
 import { supabaseAdmin } from "./supabase-admin.ts";
 
 /** 기간(양 끝 포함)의 기록 전부, 최신부터. 집계에 쓰는 칸만 읽는다 */
-export function loadAnalyticsRows(fromISO: string, toISO: string): Promise<AnalyticsRow[]> {
-  return readAll<AnalyticsRow>((from, to, count) =>
+export async function loadAnalyticsRows(fromISO: string, toISO: string): Promise<AnalyticsRow[]> {
+  // 오래된 것부터 읽는다 — 읽는 사이 저장된 기록이 끝에 붙어, 이미 읽은 쪽의 경계가 밀리지 않는다
+  const rows = await readAll<AnalyticsRow>((from, to, count) =>
     supabaseAdmin
       .from("analytics_events")
       .select("type,path,source,medium,utm_campaign,keyword,label,href,duration_ms,session_id,device,created_at", { count })
       .gte("created_at", fromISO)
       .lte("created_at", toISO)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
+      .order("created_at")
+      .order("id")
       .range(from, to)
   );
+  return rows.reverse();
 }
 
 export async function loadAnalyticsSummary(
